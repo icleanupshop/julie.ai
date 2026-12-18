@@ -96,8 +96,7 @@ func run() error {
 		defer root.Close()
 	}
 	julie := agent.NewWithSoul(agent.NewClient(config, model), root, *maxSteps, soul)
-	julie.Knowledge = store
-	julie.MCPTools = mcpTools
+	configureAgentServices(julie, store, nil, mcpTools)
 	if *listen != "" {
 		sessionStore, err := sessions.Open(ctx, *sessionsDB)
 		if err != nil {
@@ -119,9 +118,7 @@ func run() error {
 		}
 		handler := newHTTPHandler(*timeout, sessionStore, func(requestCtx context.Context, sessionID string, history []sessions.Message, question string) (string, error) {
 			requestAgent := agent.NewWithSoul(julie.Client, root, *maxSteps, soul)
-			requestAgent.Knowledge = store
-			requestAgent.Memory = memoryStore
-			requestAgent.MCPTools = mcpTools
+			configureAgentServices(requestAgent, store, memoryStore, mcpTools)
 			if len(history) > 40 {
 				history = history[len(history)-40:]
 			}
@@ -188,6 +185,18 @@ func run() error {
 			continue
 		}
 		fmt.Println("Julie:", answer)
+	}
+}
+
+func configureAgentServices(instance *agent.Agent, store, memoryStore *knowledge.Store, mcpTools *agent.MCPToolClient) {
+	if store != nil {
+		instance.Knowledge = store
+	}
+	if memoryStore != nil {
+		instance.Memory = memoryStore
+	}
+	if mcpTools != nil {
+		instance.MCPTools = mcpTools
 	}
 }
 

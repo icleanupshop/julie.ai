@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "web-search.fullname" . }}
+  labels:
+    {{- include "web-search.selectorLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "web-search.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "web-search.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web-search
+          image: {{ printf "%s:%s" (required "image.repository is required" .Values.image.repository) .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/julie-web-search"]
+          args: ["-listen", ":{{ .Values.service.port }}"]
+          env:
+            - name: WEB_SEARCH_PROVIDER
+              value: {{ .Values.provider | quote }}
+            {{- if eq .Values.provider "searxng" }}
+            - name: SEARXNG_URL
+              value: {{ required "searxng.url is required when provider is searxng" .Values.searxng.url | quote }}
+            {{- else if eq .Values.provider "brave" }}
+            - name: BRAVE_SEARCH_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "brave.existingSecret is required" .Values.brave.existingSecret | quote }}
+                  key: {{ .Values.brave.apiKeyKey | quote }}
+                {{- else }}
+                {{- fail "provider must be brave or searxng" }}
+                {{- end }}
+            - name: WEB_SEARCH_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "mcp.existingSecret is required" .Values.mcp.existingSecret | quote }}
+                  key: {{ .Values.mcp.tokenKey | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

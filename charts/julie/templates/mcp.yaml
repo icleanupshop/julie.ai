@@ -75,7 +75,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: {{ printf "%s:%s" (required "image.repository is required" .Values.image.repository) .Values.image.tag | quote }}
+          image: {{ printf "%s:%s" (required "image.repository is required" .Values.image.repository) (default .Values.image.tag .Values.mcp.imageTag) | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["/julie-mcp"]
           args:
@@ -99,6 +99,15 @@ spec:
                 secretKeyRef:
                   name: {{ required "mcp.telegram.existingSecret is required when Telegram MCP is enabled" .Values.mcp.telegram.existingSecret }}
                   key: {{ .Values.mcp.telegram.tokenKey }}
+            {{- end }}
+            {{- if .Values.mcp.webSearch.enabled }}
+            - name: JULIE_WEB_SEARCH_MCP_URL
+              value: {{ required "mcp.webSearch.endpoint is required when web search MCP is enabled" .Values.mcp.webSearch.endpoint | quote }}
+            - name: JULIE_WEB_SEARCH_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "mcp.webSearch.existingSecret is required when web search MCP is enabled" .Values.mcp.webSearch.existingSecret | quote }}
+                  key: {{ .Values.mcp.webSearch.tokenKey | quote }}
             {{- end }}
             - name: JULIE_EMBEDDING_API_KEY
               valueFrom:

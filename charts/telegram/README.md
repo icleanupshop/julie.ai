@@ -35,6 +35,7 @@ restriction, but cannot replace the required user allowlist.
 VERSION=20261117000000
 helm upgrade --install telegram ./charts/telegram \
   --namespace julie \
+  --values ./charts/telegram/values-k3s.yaml \
   --set-string image.repository=100.0.0.2:30500/julie \
   --set-string image.tag="$VERSION" \
   --set-json telegram.allowedUserIDs='[123456789]'
@@ -59,6 +60,23 @@ The Julie chart defaults the Telegram endpoint to
 `mcp.telegram.existingSecret` when using different release names, namespaces,
 or Secret names. Julie's MCP server connects to Telegram during startup, so
 install and verify Telegram first.
+
+The k3s values use the `nfs-client` storage class so the state volume can be
+mounted on any node. The NFS server must support SQLite file locking. Keep one
+replica and the `Recreate` strategy: the state database is not designed for
+concurrent instances on different nodes.
+
+To replace an existing local-path state claim without preserving its data, stop
+the deployment and delete the claim before upgrading with the k3s values and an
+image using SQLite rollback journaling:
+
+```sh
+kubectl -n julie scale deployment telegram-telegram --replicas=0
+kubectl -n julie delete pvc telegram-telegram-state
+```
+
+Run the install command above with the new image version to recreate the claim
+and deployment. This resets Telegram session mappings and the update checkpoint.
 
 ## Configuration and Data
 

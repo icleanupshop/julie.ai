@@ -47,17 +47,24 @@ func run() error {
 		return err
 	}
 	var remotes []agent.MCPToolProvider
-	telegramURL := os.Getenv("JULIE_TELEGRAM_MCP_URL")
-	if telegramURL != "" {
-		telegramToken := os.Getenv("JULIE_TELEGRAM_MCP_TOKEN")
-		if telegramToken == "" {
-			return fmt.Errorf("JULIE_TELEGRAM_MCP_TOKEN is required when JULIE_TELEGRAM_MCP_URL is set")
+	for _, remoteConfig := range []struct{ name, envPrefix string }{
+		{"Telegram", "JULIE_TELEGRAM_MCP"},
+		{"web search", "JULIE_WEB_SEARCH_MCP"},
+	} {
+		urlEnv, tokenEnv := remoteConfig.envPrefix+"_URL", remoteConfig.envPrefix+"_TOKEN"
+		endpoint := os.Getenv(urlEnv)
+		if endpoint == "" {
+			continue
+		}
+		remoteToken := os.Getenv(tokenEnv)
+		if remoteToken == "" {
+			return fmt.Errorf("%s is required when %s is set", tokenEnv, urlEnv)
 		}
 		connectCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		remote, err := agent.NewMCPToolClient(connectCtx, telegramURL, telegramToken)
+		remote, err := agent.NewMCPToolClient(connectCtx, endpoint, remoteToken)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("connect Telegram MCP: %w", err)
+			return fmt.Errorf("connect %s MCP: %w", remoteConfig.name, err)
 		}
 		defer remote.Close()
 		remotes = append(remotes, remote)

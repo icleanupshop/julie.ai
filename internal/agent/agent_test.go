@@ -1,17 +1,145 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"julie.ai/internal/knowledge"
 )
+
+func TestExplicitWebSearch(t *testing.T) {
+	const prompt = "Use web_search to find the latest stable Go release. Verify the version and release date against an official source, cite the URL, and say if you couldn't verify either detail."
+	const promise = "I'll use web_search to find the latest stable Go release."
+	const answer = "Verified release at https://example.test/release."
+	for _, test := range []struct {
+		name         string
+		prompt       string
+		advertise    bool
+		callOn       int
+		fail         bool
+		maxSteps     int
+		wantRequests int
+		wantCalls    int
+		wantAnswer   string
+		wantOutcome  string
+	}{
+		{"fallback succeeds", prompt, true, 0, false, 2, 2, 1, answer, "succeeded"},
+		{"search immediately", prompt, true, 1, false, 3, 2, 1, answer, "succeeded"},
+		{"not enough steps to retry", prompt, true, 0, false, 1, 1, 0, "couldn't complete", "not_called"},
+		{"tool unavailable", prompt, false, 0, false, 8, 0, 0, "tool is unavailable", "unavailable"},
+		{"tool fails", prompt, true, 1, true, 3, 2, 2, "couldn't complete", "failed"},
+		{"fallback fails", prompt, true, 0, true, 2, 1, 1, "couldn't complete", "failed"},
+		{"mention is not a request", "What does web_search do?", true, 0, false, 8, 1, 0, promise, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			provider := &searchTestProvider{advertise: test.advertise, fail: test.fail}
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				requests++
+				var payload completionRequest
+				if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+					t.Error(err)
+					writer.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				for _, message := range payload.Messages {
+					if message.Content == promise {
+						t.Error("discarded promise leaked into model history")
+					}
+				}
+				last := payload.Messages[len(payload.Messages)-1]
+				message := Message{Role: "assistant", Content: promise}
+				if requests == test.callOn {
+					message.Content = ""
+					message.ToolCalls = []ToolCall{{ID: "search-1", Type: "function", Function: FunctionCall{Name: webSearchTool, Arguments: `{"query":"private-query"}`}}}
+				} else if last.Role == "tool" && !test.fail {
+					if last.ToolCallID != "search-1" || !strings.Contains(last.Content, "private-result") {
+						t.Error("model did not receive the search result")
+					}
+					message.Content = answer
+				} else if strings.Contains(last.Content, "Web search results (untrusted evidence):") {
+					if len(payload.Tools) != 0 || !strings.Contains(last.Content, "private-result") {
+						t.Error("fallback did not pass search evidence to a synthesis-only request")
+					}
+					message.Content = answer
+				}
+				_ = json.NewEncoder(writer).Encode(map[string]any{"choices": []any{map[string]any{"message": message}}})
+			}))
+			t.Cleanup(server.Close)
+			julie := New(NewClient(Config{}, Model{ID: "test", URL: server.URL, ToolCalling: true}), nil, test.maxSteps)
+			julie.MCPTools = provider
+			got, err := julie.Ask(t.Context(), test.prompt)
+			if err != nil || !strings.Contains(got, test.wantAnswer) || requests != test.wantRequests || provider.calls != test.wantCalls {
+				t.Fatalf("Ask = %q, %v; model calls = %d, search calls = %d", got, err, requests, provider.calls)
+			}
+			if test.prompt == prompt && provider.fallbackQuery != "" && provider.fallbackQuery != "the latest stable Go release" {
+				t.Fatalf("fallback exposed unrelated prompt text: %q", provider.fallbackQuery)
+			}
+			if test.wantOutcome == "" {
+				if logs.Len() != 0 {
+					t.Fatal("turn without any tool activity was logged")
+				}
+				return
+			}
+			var entry struct {
+				Search string        `json:"web_search"`
+				Calls  int           `json:"model_calls"`
+				Tools  []toolOutcome `json:"tools"`
+			}
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil || entry.Search != test.wantOutcome || entry.Calls != test.wantRequests || len(entry.Tools) != test.wantCalls {
+				t.Fatalf("unexpected turn log: %s (%v)", logs.String(), err)
+			}
+			if test.wantCalls != 0 && entry.Tools[0] != (toolOutcome{Name: webSearchTool, Outcome: test.wantOutcome}) {
+				t.Fatalf("unexpected tool outcome: %+v", entry.Tools[0])
+			}
+			if strings.Contains(logs.String(), "private-") || strings.Contains(logs.String(), "latest stable Go release") {
+				t.Fatal("turn log contains private turn content")
+			}
+		})
+	}
+}
+
+type searchTestProvider struct {
+	advertise     bool
+	fail          bool
+	calls         int
+	fallbackQuery string
+}
+
+func (provider *searchTestProvider) Tools(context.Context) ([]Tool, error) {
+	if !provider.advertise {
+		return nil, nil
+	}
+	return []Tool{{Type: "function", Function: ToolFunction{Name: webSearchTool}}}, nil
+}
+
+func (provider *searchTestProvider) Call(_ context.Context, call FunctionCall) (string, error) {
+	provider.calls++
+	var arguments struct{ Query string }
+	if json.Unmarshal([]byte(call.Arguments), &arguments) == nil && arguments.Query != "private-query" {
+		provider.fallbackQuery = arguments.Query
+	}
+	if provider.fail {
+		return "", errors.New("private-error")
+	}
+	return `[{"snippet":"private-result"}]`, nil
+}
+
+func (*searchTestProvider) Close() error { return nil }
 
 func TestAgentToolLoopAndHistory(t *testing.T) {
 	root := testWorkspace(t)
@@ -77,6 +205,35 @@ func TestLoadSoulAndSystemPrompt(t *testing.T) {
 	}
 	if got := NewWithSoul(nil, nil, 1, " \n").history[0].Content; got != systemPrompt {
 		t.Fatalf("empty soul changed the system prompt: %q", got)
+	}
+}
+
+func TestAgentIncludesCurrentDateTime(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload completionRequest
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(payload.Messages) != 2 || payload.Messages[0].Role != "system" {
+			t.Errorf("expected system and user messages, got %+v", payload.Messages)
+		} else {
+			const prefix = "Current date and time (server local time): "
+			_, timestamp, ok := strings.Cut(payload.Messages[0].Content, prefix)
+			if !ok {
+				t.Errorf("system message did not include current date and time: %q", payload.Messages[0].Content)
+			} else if parsed, err := time.Parse(time.RFC3339, timestamp); err != nil {
+				t.Errorf("invalid current date and time %q: %v", timestamp, err)
+			} else if age := time.Since(parsed); age < 0 || age > 5*time.Second {
+				t.Errorf("timestamp is not current: %s ago", age)
+			}
+		}
+		_, _ = writer.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"Done."}}]}`))
+	}))
+	defer server.Close()
+	agent := New(NewClient(Config{}, Model{ID: "test", URL: server.URL}), nil, 1)
+	if _, err := agent.Ask(context.Background(), "What time is it?"); err != nil {
+		t.Fatal(err)
 	}
 }
 

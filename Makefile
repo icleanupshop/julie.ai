@@ -53,6 +53,7 @@ build-amd64 build-arm64: build-%:
 	CGO_ENABLED=0 GOOS=linux GOARCH=$* $(GO) build -trimpath -ldflags='-s -w' -o "$(BUILD_DIR)/$*/julie" ./cmd/julie
 	CGO_ENABLED=0 GOOS=linux GOARCH=$* $(GO) build -trimpath -ldflags='-s -w' -o "$(BUILD_DIR)/$*/julie-mcp" ./cmd/julie-mcp
 	CGO_ENABLED=0 GOOS=linux GOARCH=$* $(GO) build -trimpath -ldflags='-s -w' -o "$(BUILD_DIR)/$*/julie-telegram" ./cmd/julie-telegram
+	CGO_ENABLED=0 GOOS=linux GOARCH=$* $(GO) build -trimpath -ldflags='-s -w' -o "$(BUILD_DIR)/$*/julie-web-search" ./cmd/julie-web-search
 
 test-compile: test-compile-amd64 test-compile-arm64
 

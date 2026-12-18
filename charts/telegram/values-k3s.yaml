@@ -1,0 +1,3 @@
+state:
+  storageClassName: nfs-client
+  accessMode: ReadWriteMany

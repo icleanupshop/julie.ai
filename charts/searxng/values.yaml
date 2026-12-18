@@ -1,0 +1,20 @@
+image: ghcr.io/searxng/searxng@sha256:6012a064924a032969a2e7989d66971803f126a237a2fb6c62f10ae3d82093e1
+existingSecret: searxng-auth
+secretKey: secret
+
+engines:
+  - bing
+  - google
+  - mwmbl
+
+networkPolicy:
+  enabled: true
+  searchRelease: julie-web-search
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

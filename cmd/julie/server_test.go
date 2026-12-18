@@ -10,8 +10,17 @@ import (
 	"testing"
 	"time"
 
+	"julie.ai/internal/agent"
 	"julie.ai/internal/sessions"
 )
+
+func TestConfigureAgentServicesSkipsUnavailableDependencies(t *testing.T) {
+	instance := agent.New(nil, nil, 1)
+	configureAgentServices(instance, nil, nil, nil)
+	if instance.Knowledge != nil || instance.Memory != nil || instance.MCPTools != nil {
+		t.Fatalf("unavailable dependencies became non-nil interfaces: %+v", instance)
+	}
+}
 
 func TestHTTPHandler(t *testing.T) {
 	store := openTestSessions(t)

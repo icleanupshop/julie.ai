@@ -23,6 +23,7 @@ var allowedMCPTools = map[string]struct{}{
 	"search_knowledge":        {},
 	"telegram_send_message":   {},
 	"telegram_search_history": {},
+	"web_search":              {},
 }
 
 type MCPToolProvider interface {

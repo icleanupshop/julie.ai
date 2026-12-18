@@ -11,6 +11,8 @@ retrieved knowledge.
 	locally or through an authenticated MCP service. The optional
 	[Telegram chart](charts/telegram/README.md) routes allowlisted private messages
 	through individual Julie sessions and supports chat-scoped history retrieval.
+	The optional [web search chart](charts/web-search/README.md) adds public web
+	search through SearXNG or Brave Search, using the same MCP gateway.
 - **Conversations:** HTTP sessions persist transcripts in SQLite. When configured,
 	conversation turns are embedded into a separate Qdrant memory collection.
 - **Document knowledge:** Explicit ingestion embeds Markdown and text documents

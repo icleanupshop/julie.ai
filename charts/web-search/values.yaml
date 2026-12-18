@@ -1,0 +1,30 @@
+replicaCount: 1
+
+image:
+  repository: julie
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  port: 8083
+
+provider: brave
+
+searxng:
+  url: ""
+
+brave:
+  existingSecret: web-search-credentials
+  apiKeyKey: api-key
+
+mcp:
+  existingSecret: web-search-mcp-auth
+  tokenKey: token
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

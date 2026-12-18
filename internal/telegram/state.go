@@ -19,7 +19,7 @@ func OpenSQLiteState(ctx context.Context, path string) (*SQLiteState, error) {
 		return nil, fmt.Errorf("open Telegram state database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.ExecContext(ctx, `PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;`); err != nil {
+	if _, err := db.ExecContext(ctx, `PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE;`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("configure Telegram state database: %w", err)
 	}

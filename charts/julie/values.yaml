@@ -35,6 +35,7 @@ workspace:
 
 mcp:
   enabled: false
+  imageTag: ""
   port: 8081
   existingSecret: ""
   tokenKey: token
@@ -42,6 +43,11 @@ mcp:
     enabled: false
     endpoint: "http://telegram-telegram:8082/mcp"
     existingSecret: telegram-mcp-auth
+    tokenKey: token
+  webSearch:
+    enabled: false
+    endpoint: "http://julie-web-search:8083/mcp"
+    existingSecret: web-search-mcp-auth
     tokenKey: token
   replicas: 1
   nodeSelector: {}

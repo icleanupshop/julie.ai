@@ -13,6 +13,10 @@ func TestSQLiteStatePersistsSessionsAndUpdateCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var journalMode string
+	if err := state.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode); err != nil || journalMode != "delete" {
+		t.Fatalf("journal mode=%q err=%v", journalMode, err)
+	}
 	if err := state.SaveSession(ctx, 42, "session-42"); err != nil {
 		t.Fatal(err)
 	}
