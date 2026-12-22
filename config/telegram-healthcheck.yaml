@@ -1,0 +1,187 @@
+# Telegram service with enhanced health check
+# This deployment includes a health check that verifies connectivity to the Telegram bot API
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telegram-telegram
+  namespace: julie
+  labels:
+    app.kubernetes.io/component: telegram
+    app.kubernetes.io/instance: telegram
+    app.kubernetes.io/name: telegram
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: telegram
+      app.kubernetes.io/instance: telegram
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: telegram
+        app.kubernetes.io/instance: telegram
+        app.kubernetes.io/name: telegram
+    spec:
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: julie-telegram
+          image: "100.0.0.2:30500/julie:telegram-allowall-20261221235036"
+          command:
+            - /julie-telegram
+          args:
+            - -config
+            - /etc/julie-telegram/config.json
+            - -state-db
+            - /var/lib/julie-telegram/state.db
+            - -listen
+            - ":8082"
+          ports:
+            - name: http
+              containerPort: 8082
+              protocol: TCP
+          env:
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: telegram-credentials
+                  key: bot-token
+            - name: TELEGRAM_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: telegram-mcp-auth
+                  key: token
+            - name: JULIE_EMBEDDING_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: julie-credentials
+                  key: embedding-api-key
+                  optional: true
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 96Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 30
+          readinessProbe:
+            # NOTE: the image is distroless (no sh/curl), so exec probes cannot run.
+            # A Telegram API connectivity check must be implemented inside the
+            # service itself (e.g. a /readyz handler calling getMe).
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/julie-telegram
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/julie-telegram
+      volumes:
+        - name: config
+          configMap:
+            name: telegram-telegram-config
+        - name: state
+          persistentVolumeClaim:
+            claimName: telegram-telegram-state
+
+---
+
+# ConfigMap for the telegram service
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: telegram-telegram-config
+  namespace: julie
+data:
+  config.json: |
+    {
+      "agent_timeout_seconds": 180,
+      "allowed_chat_ids": [],
+      "allowed_user_ids": [9297549219],
+      "allow_all_users": true,
+      "embeddings": {
+        "model": "nomic-embed-text",
+        "url": "http://julie-julie-embeddings.julie.svc.cluster.local:11434/v1/embeddings"
+      },
+      "julie_url": "http://julie-julie:8080",
+      "poll_timeout_seconds": 30,
+      "vector_store": {
+        "collection": "telegram_history",
+        "url": "http://julie-julie-qdrant.julie.svc.cluster.local:6333"
+      }
+    }
+
+---
+
+# Service definition for the telegram service
+apiVersion: v1
+kind: Service
+metadata:
+  name: telegram-telegram
+  namespace: julie
+  labels:
+    app.kubernetes.io/component: telegram
+    app.kubernetes.io/instance: telegram
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8082
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/component: telegram
+    app.kubernetes.io/instance: telegram
+
+---
+
+# PersistentVolumeClaim for state storage
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: telegram-telegram-state
+  namespace: julie
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: nfs-client

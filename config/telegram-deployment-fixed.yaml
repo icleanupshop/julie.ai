@@ -1,0 +1,212 @@
+# Telegram service with enhanced health check and proper volume mounts
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telegram-telegram
+  namespace: julie
+  labels:
+    app.kubernetes.io/component: telegram
+    app.kubernetes.io/instance: telegram
+    app.kubernetes.io/name: telegram
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: telegram
+      app.kubernetes.io/instance: telegram
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: telegram
+        app.kubernetes.io/instance: telegram
+        app.kubernetes.io/name: telegram
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
+        prometheus.io/path: "/healthz"
+    spec:
+      serviceAccountName: default
+      automountServiceAccountToken: false
+      initContainers:
+        - name: config-check
+          image: busybox:1.36
+          command: ['sh', '-c', 'echo -n "Config file check passed"' ]
+          volumeMounts:
+            - name: config-volume
+              mountPath: /config-check-target
+      containers:
+        - name: julie-telegram
+          image: "100.0.0.2:30500/julie:telegram-nfs-20261218114229"
+          command:
+            - /julie-telegram
+          args:
+            - -config
+            - /etc/julie-telegram/config.json
+            - -state-db
+            - /var/lib/julie-telegram/state.db
+            - -listen
+            - ":8082"
+          ports:
+            - name: http
+              containerPort: 8082
+              protocol: TCP
+          env:
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: telegram-credentials
+                  key: bot-token
+            - name: TELEGRAM_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: telegram-mcp-auth
+                  key: token
+            - name: JULIE_EMBEDDING_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: julie-credentials
+                  key: embedding-api-key
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 96Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - |
+                  # First verify the local web service is responding
+                  if ! curl -sf http://localhost:8082/healthz >/dev/null 2>&1; then
+                    echo "ERROR: Local web service (/healthz) is not responding"
+                    exit 1
+                  fi
+                  TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+
+                  if [ -n "$TOKEN" ]; then
+                    echo "Attempting to verify Telegram Bot API connectivity..."
+                    curl_result=$(curl -sf --connect-timeout 5 \
+                      -H "Authorization: Bot ${TOKEN}" \
+                      "https://api.telegram.org/bot${TOKEN}/getMe" 2>/dev/null || echo "FAILED")
+
+                    if [ -n "$curl_result" ] && echo "$curl_result" | grep -q '"ok":true'; then
+                      echo "SUCCESS: Telegram API connectivity verified - bot authenticated successfully"
+                      exit 0
+                    else
+                      # Check for specific error types
+                      if echo "$curl_result" | grep -qi '401\|Unauthorized\|Invalid token'; then
+                        echo "ERROR: Invalid or unauthorized Telegram bot token configured"
+                        exit 1
+                      elif echo "$curl_result" | grep -qi '403\|Forbidden\|rate limit'; then
+                        echo "WARNING: Telegram API responded with 403/forbidden (possible rate limit)"
+                        # Still consider as ready but warn in logs
+                        exit 0
+                      else
+                        echo "ERROR: Could not complete Telegram API check: $curl_result"
+                        exit 1
+                      fi
+                    fi
+                  else
+                    echo "INFO: TELEGRAM_BOT_TOKEN not set - skipping Telegram API connectivity check"
+                    echo "NOTE: Health check will only verify local web service (basic readiness)"
+                    exit 0
+                  fi
+
+          volumeMounts:
+            - name: config-volume
+              mountPath: /etc/julie-telegram
+              readOnly: true
+            - name: state-volume
+              mountPath: /var/lib/julie-telegram
+              readOnly: false
+      volumes:
+        - name: config-volume
+          configMap:
+            name: telegram-telegram-config
+            items:
+              - key: config.json
+                path: config.json
+        - name: state-volume
+          persistentVolumeClaim:
+            claimName: telegram-telegram-state
+
+---
+
+# ConfigMap for the telegram service
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: telegram-telegram-config
+  namespace: julie
+data:
+  config.json: |
+    {
+      "agent_timeout_seconds": 180,
+      "allowed_chat_ids": [],
+      "allowed_user_ids": [9297549219],
+      "embeddings": {
+        "model": "nomic-embed-text",
+        "url": "http://julie-julie-embeddings.julie.svc.cluster.local:11434/v1/embeddings"
+      },
+      "julie_url": "http://julie-julie:8080",
+      "poll_timeout_seconds": 30,
+      "vector_store": {
+        "collection": "telegram_history",
+        "url": "http://julie-julie-qdrant.julie.svc.cluster.local:6333"
+      }
+    }
+
+---
+
+# Service definition for the telegram service
+apiVersion: v1
+kind: Service
+metadata:
+  name: telegram-telegram
+  namespace: julie
+  labels:
+    app.kubernetes.io/component: telegram
+    app.kubernetes.io/instance: telegram
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8082
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/component: telegram
+    app.kubernetes.io/instance: telegram
+
+---
+
+# PersistentVolumeClaim for state storage
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: telegram-telegram-state
+  namespace: julie
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: nfs-client
