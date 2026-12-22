@@ -170,5 +170,13 @@ func (client *Client) Complete(ctx context.Context, messages []Message, tools []
 	if message.Role != "assistant" || (strings.TrimSpace(message.Content) == "" && len(message.ToolCalls) == 0) {
 		return Message{}, fmt.Errorf("model returned an invalid assistant message")
 	}
+	if len(message.ToolCalls) == 0 && len(payload.Tools) > 0 {
+		// Some proxies return a Llama model's tool call as plain text content
+		// instead of structured tool_calls; recover it so the tool actually runs.
+		if calls, ok := parseTextToolCalls(message.Content, payload.Tools); ok {
+			message.ToolCalls = calls
+			message.Content = ""
+		}
+	}
 	return message, nil
 }
