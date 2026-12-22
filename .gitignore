@@ -36,3 +36,6 @@ julie-sessions.db*
 # .vscode/
 .swp
 .vscode
+
+# Local secret manifests (never commit)
+config/telegram-secret-fix.yaml
