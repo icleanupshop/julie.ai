@@ -12,7 +12,7 @@ service:
 
 credentials:
   existingSecret: julie-credentials
-  apiKeyKey: api-key
+  apiKeyKey: gateway-api-key
   embeddingApiKeyKey: embedding-api-key
 
 sessions:
@@ -21,8 +21,9 @@ sessions:
   storageClassName: ""
 
 model:
-  id: "llama3.3:70b-bedrock"
-  url: "https://c93k3wkr3g.execute-api.eu-west-2.amazonaws.com/prod/v1/chat/completions"
+  # Served by the in-cluster llm-gateway chart (LiteLLM -> Bedrock Converse).
+  id: "julie-default"
+  url: "http://llm-gateway.julie.svc.cluster.local:4000/v1/chat/completions"
   toolCalling: true
 
 agent:
