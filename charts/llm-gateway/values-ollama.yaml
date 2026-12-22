@@ -1,0 +1,15 @@
+# Overlay: serve Julie's models from Ollama instead of Bedrock.
+#   helm -n julie upgrade --install llm-gateway charts/llm-gateway \
+#     -f charts/llm-gateway/values-k3s.yaml -f charts/llm-gateway/values-ollama.yaml --wait
+# Override the host with --set-string ollama.baseURL=http://<host>:11434 if it changes.
+
+# LAN address of the Ollama host. Keep Ollama off public networks: it has no authentication.
+ollama:
+  baseURL: http://100.0.0.124:11434
+  timeout: 300
+  models:
+    - name: julie-default
+      model: qwen3.5:9b
+      maxTokens: 4096
+
+provider: ollama

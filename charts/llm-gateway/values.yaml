@@ -9,8 +9,12 @@ image:
 service:
   port: 4000
 
+# Which backend serves the models: "bedrock" or "ollama".
+# Both expose the same client-facing model names, so Julie needs no change to switch.
+provider: bedrock
+
 # Secret holding the gateway's own API key (clients send it as a Bearer token)
-# and the AWS credentials of a Bedrock-only IAM user.
+# and, for the bedrock provider, the AWS credentials of a Bedrock-only IAM user.
 credentials:
   existingSecret: llm-gateway-credentials
   masterKeyKey: master-key
@@ -19,12 +23,24 @@ credentials:
 
 bedrock:
   region: eu-west-2
+  # Model names that clients request, mapped to Bedrock model / inference profile IDs.
+  models:
+    - name: julie-default
+      model: eu.anthropic.claude-sonnet-5-5
+      maxTokens: 4096
 
-# Model names that clients request, mapped to Bedrock model / inference profile IDs.
-models:
-  - name: julie-default
-    bedrockModel: eu.anthropic.claude-sonnet-5-5
-    maxTokens: 4096
+ollama:
+  # Ollama server reachable from the cluster (no path). The default is the
+  # workstation outside the cluster; Ollama there must listen on 0.0.0.0.
+  baseURL: http://100.0.0.124:11434
+  # Seconds before LiteLLM gives up on a request; local models can be slow.
+  timeout: 300
+  # Model names that clients request, mapped to Ollama model tags.
+  # Pick a model with the "tools" capability (`ollama show <model>`).
+  models:
+    - name: julie-default
+      model: qwen3.5:9b
+      maxTokens: 4096
 
 nodeSelector: {}
 affinity: {}

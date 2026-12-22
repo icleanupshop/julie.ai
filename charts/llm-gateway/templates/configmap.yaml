@@ -1,3 +1,7 @@
+{{- $provider := .Values.provider | default "bedrock" }}
+{{- if not (has $provider (list "bedrock" "ollama")) }}
+{{- fail (printf "provider must be \"bedrock\" or \"ollama\", got %q" $provider) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,16 +11,32 @@ metadata:
 data:
   config.yaml: |
     model_list:
-    {{- range required "at least one model is required" .Values.models }}
-      - model_name: {{ required "models[].name is required" .name | quote }}
+    {{- if eq $provider "bedrock" }}
+    {{- range required "bedrock.models needs at least one model" .Values.bedrock.models }}
+      - model_name: {{ required "bedrock.models[].name is required" .name | quote }}
         litellm_params:
           # The Converse API returns tool calls as structured toolUse blocks,
           # which LiteLLM translates to OpenAI tool_calls.
-          model: {{ printf "bedrock/converse/%s" (required "models[].bedrockModel is required" .bedrockModel) | quote }}
+          model: {{ printf "bedrock/converse/%s" (required "bedrock.models[].model is required" .model) | quote }}
           aws_region_name: {{ $.Values.bedrock.region | quote }}
           {{- with .maxTokens }}
           max_tokens: {{ . }}
           {{- end }}
+    {{- end }}
+    {{- else }}
+    {{- range required "ollama.models needs at least one model" .Values.ollama.models }}
+      - model_name: {{ required "ollama.models[].name is required" .name | quote }}
+        litellm_params:
+          # ollama_chat uses Ollama's /api/chat, which supports native tool calls.
+          model: {{ printf "ollama_chat/%s" (required "ollama.models[].model is required" .model) | quote }}
+          api_base: {{ required "ollama.baseURL is required" $.Values.ollama.baseURL | trimSuffix "/" | quote }}
+          {{- with $.Values.ollama.timeout }}
+          timeout: {{ . }}
+          {{- end }}
+          {{- with .maxTokens }}
+          max_tokens: {{ . }}
+          {{- end }}
+    {{- end }}
     {{- end }}
     litellm_settings:
       drop_params: true
