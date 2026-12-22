@@ -34,6 +34,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.credentials.existingSecret }}
                   key: {{ .Values.credentials.masterKeyKey }}
+            {{- if eq (.Values.provider | default "bedrock") "bedrock" }}
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
@@ -46,6 +47,7 @@ spec:
                   key: {{ .Values.credentials.awsSecretAccessKeyKey }}
             - name: AWS_REGION
               value: {{ .Values.bedrock.region | quote }}
+            {{- end }}
             - name: LITELLM_TELEMETRY
               value: "False"
             - name: DISABLE_ADMIN_UI

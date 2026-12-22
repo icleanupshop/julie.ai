@@ -1,0 +1,2 @@
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-3

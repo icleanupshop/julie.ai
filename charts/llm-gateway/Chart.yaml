@@ -1,6 +1,6 @@
 apiVersion: v2
 name: llm-gateway
-description: OpenAI-compatible gateway (LiteLLM) in front of Amazon Bedrock, with native tool calling
+description: OpenAI-compatible gateway (LiteLLM) in front of Amazon Bedrock or Ollama, with native tool calling
 type: application
 version: 0.1.0
 appVersion: "main-stable"

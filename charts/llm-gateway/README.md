@@ -1,7 +1,8 @@
 # llm-gateway
 
 An OpenAI-compatible chat-completions gateway ([LiteLLM](https://github.com/BerriAI/litellm))
-that runs in the cluster and calls Amazon Bedrock through the **Converse API**.
+that runs in the cluster and calls either Amazon Bedrock through the **Converse API**
+(default) or an Ollama server outside the cluster. Set `provider` to choose.
 
 ## Why it exists
 
@@ -18,6 +19,43 @@ So no code change is needed in Julie: it points at this gateway and asks for
 ```
 Julie ──OpenAI chat/completions + tools──▶ llm-gateway (LiteLLM) ──Converse──▶ Bedrock eu.anthropic.claude-sonnet-5-5
 ```
+
+## Choosing a provider
+
+Both providers expose the same client model name (`julie-default`), so switching
+needs no change to Julie.
+
+| `provider` | Backend | Models from |
+|---|---|---|
+| `bedrock` (default) | Bedrock Converse, region `bedrock.region` | `bedrock.models` |
+| `ollama` | Ollama `/api/chat` at `ollama.baseURL` (default `http://100.0.0.124:11434`, this workstation) | `ollama.models` (default `qwen3.5:9b`) |
+
+```
+# Bedrock
+helm -n julie upgrade --install llm-gateway charts/llm-gateway -f charts/llm-gateway/values-k3s.yaml --wait
+# Ollama on the workstation
+helm -n julie upgrade --install llm-gateway charts/llm-gateway -f charts/llm-gateway/values-k3s.yaml \
+  -f charts/llm-gateway/values-ollama.yaml --wait
+```
+
+Or use the helper script, which checks that Ollama and the model are reachable
+from the gateway pod before switching, then runs a chat and a tool-call smoke test:
+
+```
+scripts/llm-provider.sh status
+scripts/llm-provider.sh bedrock
+scripts/llm-provider.sh ollama [--ollama-url http://<ip>:11434] [--model <tag>]
+scripts/llm-provider.sh test
+```
+
+Ollama requirements:
+- The Ollama server must listen on an address the cluster nodes can reach. By default it
+  binds `127.0.0.1` only. On a systemd install, add a drop-in with
+  `Environment="OLLAMA_HOST=0.0.0.0:11434"` (`sudo systemctl edit ollama`) and restart it.
+  Ollama has no authentication, so allow port 11434 only from the cluster's subnet.
+- Use a model with the `tools` capability (`ollama show <model>`); Julie depends on tool calls.
+- If the workstation's IP changes, set `--set-string ollama.baseURL=http://<ip>:11434`.
+- AWS credentials are not injected in this mode; the secret only needs `master-key`.
 
 ## Security
 - AWS access uses a dedicated IAM user, `julie-llm-gateway`, whose only permission is
