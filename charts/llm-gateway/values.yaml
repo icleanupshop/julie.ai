@@ -1,0 +1,39 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/berriai/litellm
+  # Pinned multi-arch index digest of main-stable (resolved 2026-12-22).
+  digest: sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
+  pullPolicy: IfNotPresent
+
+service:
+  port: 4000
+
+# Secret holding the gateway's own API key (clients send it as a Bearer token)
+# and the AWS credentials of a Bedrock-only IAM user.
+credentials:
+  existingSecret: llm-gateway-credentials
+  masterKeyKey: master-key
+  awsAccessKeyIdKey: aws-access-key-id
+  awsSecretAccessKeyKey: aws-secret-access-key
+
+bedrock:
+  region: eu-west-2
+
+# Model names that clients request, mapped to Bedrock model / inference profile IDs.
+models:
+  - name: julie-default
+    bedrockModel: eu.anthropic.claude-sonnet-5-5
+    maxTokens: 4096
+
+nodeSelector: {}
+affinity: {}
+tolerations: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 768Mi
+  limits:
+    cpu: "1"
+    memory: 1536Mi

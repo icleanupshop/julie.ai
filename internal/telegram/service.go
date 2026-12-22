@@ -16,8 +16,11 @@ import (
 )
 
 type Config struct {
-	AllowedChatIDs      []int64                     `json:"allowed_chat_ids"`
-	AllowedUserIDs      []int64                     `json:"allowed_user_ids"`
+	AllowedChatIDs []int64 `json:"allowed_chat_ids"`
+	AllowedUserIDs []int64 `json:"allowed_user_ids"`
+	// AllowAllUsers accepts private messages from any Telegram user. When set,
+	// AllowedUserIDs is ignored; AllowedChatIDs still restricts chats if non-empty.
+	AllowAllUsers       bool                        `json:"allow_all_users"`
 	PollTimeoutSeconds  int                         `json:"poll_timeout_seconds"`
 	AgentTimeoutSeconds int                         `json:"agent_timeout_seconds"`
 	JulieURL            string                      `json:"julie_url"`
@@ -42,6 +45,7 @@ type Service struct {
 	token        string
 	chats        map[int64]struct{}
 	users        map[int64]struct{}
+	allowAll     bool
 	pollWait     int
 	agentTimeout time.Duration
 	julieURL     string
@@ -100,6 +104,7 @@ func NewService(config Config, token string, store HistoryStore, state StateRepo
 		token:        strings.TrimSpace(token),
 		chats:        make(map[int64]struct{}, len(config.AllowedChatIDs)),
 		users:        make(map[int64]struct{}, len(config.AllowedUserIDs)),
+		allowAll:     config.AllowAllUsers,
 		pollWait:     config.PollTimeoutSeconds,
 		agentTimeout: time.Duration(config.AgentTimeoutSeconds) * time.Second,
 		julieURL:     strings.TrimRight(config.JulieURL, "/"),
@@ -228,10 +233,11 @@ func (service *Service) processUpdate(ctx context.Context, item update) error {
 }
 
 func (service *Service) allowedIncoming(chatID, userID int64) bool {
-	if len(service.users) == 0 {
-		return false
-	}
-	if _, ok := service.users[userID]; !ok {
+	if service.allowAll {
+		if userID < 1 {
+			return false
+		}
+	} else if _, ok := service.users[userID]; !ok {
 		return false
 	}
 	if len(service.chats) > 0 {
@@ -243,7 +249,12 @@ func (service *Service) allowedIncoming(chatID, userID int64) bool {
 }
 
 func (service *Service) allowedChat(chatID int64) bool {
-	if _, ok := service.users[chatID]; !ok {
+	if service.allowAll {
+		// Private chats share the user's (positive) ID; group chats are negative.
+		if chatID < 1 {
+			return false
+		}
+	} else if _, ok := service.users[chatID]; !ok {
 		return false
 	}
 	if len(service.chats) > 0 {

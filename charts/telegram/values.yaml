@@ -13,6 +13,8 @@ telegram:
   botTokenKey: bot-token
   allowedChatIDs: []
   allowedUserIDs: []
+  # Accept messages from any Telegram user (ignores allowedUserIDs).
+  allowAllUsers: false
   pollTimeoutSeconds: 30
   agentTimeoutSeconds: 180
 

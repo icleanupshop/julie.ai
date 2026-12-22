@@ -71,6 +71,11 @@ func TestIncomingMessageAllowlistDefaultsToDenyAndCombinesRules(t *testing.T) {
 		{name: "chat restriction allow", config: Config{AllowedChatIDs: []int64{42}, AllowedUserIDs: []int64{7}}, chatID: 42, userID: 7, allowed: true},
 		{name: "chat restriction deny", config: Config{AllowedChatIDs: []int64{42}, AllowedUserIDs: []int64{7}}, chatID: 43, userID: 7, allowed: false},
 		{name: "user deny", config: Config{AllowedUserIDs: []int64{7}}, chatID: 8, userID: 8, allowed: false},
+		{name: "allow all users", config: Config{AllowAllUsers: true}, chatID: 8, userID: 8, allowed: true},
+		{name: "allow all ignores user list", config: Config{AllowAllUsers: true, AllowedUserIDs: []int64{7}}, chatID: 8, userID: 8, allowed: true},
+		{name: "allow all keeps chat restriction allow", config: Config{AllowAllUsers: true, AllowedChatIDs: []int64{8}}, chatID: 8, userID: 8, allowed: true},
+		{name: "allow all keeps chat restriction deny", config: Config{AllowAllUsers: true, AllowedChatIDs: []int64{42}}, chatID: 8, userID: 8, allowed: false},
+		{name: "allow all rejects invalid user", config: Config{AllowAllUsers: true}, chatID: 8, userID: 0, allowed: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -80,6 +85,32 @@ func TestIncomingMessageAllowlistDefaultsToDenyAndCombinesRules(t *testing.T) {
 			}
 			if allowed := service.allowedIncoming(test.chatID, test.userID); allowed != test.allowed {
 				t.Fatalf("allowedIncoming(%d, %d)=%t, want %t", test.chatID, test.userID, allowed, test.allowed)
+			}
+		})
+	}
+}
+
+func TestAllowedChatWithAllowAllUsers(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  Config
+		chatID  int64
+		allowed bool
+	}{
+		{name: "default deny", chatID: 8, allowed: false},
+		{name: "private chat allowed", config: Config{AllowAllUsers: true}, chatID: 8, allowed: true},
+		{name: "group chat denied", config: Config{AllowAllUsers: true}, chatID: -100123, allowed: false},
+		{name: "chat restriction deny", config: Config{AllowAllUsers: true, AllowedChatIDs: []int64{42}}, chatID: 8, allowed: false},
+		{name: "chat restriction allow", config: Config{AllowAllUsers: true, AllowedChatIDs: []int64{42}}, chatID: 42, allowed: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			service, err := NewService(test.config, "test-token", &testHistory{}, &testState{sessions: make(map[int64]string)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if allowed := service.allowedChat(test.chatID); allowed != test.allowed {
+				t.Fatalf("allowedChat(%d)=%t, want %t", test.chatID, allowed, test.allowed)
 			}
 		})
 	}
