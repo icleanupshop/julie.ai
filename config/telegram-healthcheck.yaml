@@ -25,6 +25,8 @@ spec:
         app.kubernetes.io/instance: telegram
         app.kubernetes.io/name: telegram
     spec:
+      nodeSelector:
+        kubernetes.io/hostname: pi-100-0-0-3
       serviceAccountName: default
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 60

@@ -9,7 +9,7 @@ knowledge:
     accessMode: ReadWriteMany
     embeddings:
       nodeSelector:
-        kubernetes.io/hostname: pi-100-0-0-4
+        kubernetes.io/hostname: rp4-01
     vectorStore:
       nodeSelector:
         kubernetes.io/hostname: rp4-01
