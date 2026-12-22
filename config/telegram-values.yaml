@@ -1,0 +1,125 @@
+# Values for updating telegram service with enhanced health check
+deployment:
+  image: "100.0.0.2:30500/julie:telegram-nfs-20261218114229"
+  command: "/julie-telegram"
+  args:
+    - "-config"
+    - "/etc/julie-telegram/config.json"
+    - "-state-db"
+    - "/var/lib/julie-telegram/state.db"
+    - "-listen"
+    - ":8082"
+
+  env:
+    TELEGRAM_BOT_TOKEN:
+      secretKeyRef:
+        name: telegram-credentials
+        key: bot-token
+    TELEGRAM_MCP_TOKEN:
+      secretKeyRef:
+        name: telegram-mcp-auth
+        key: token
+    JULIE_EMBEDDING_API_KEY:
+      secretKeyRef:
+        name: julie-credentials
+        key: embedding-api-key
+
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 96Mi
+
+  livenessProbe:
+    httpGet:
+      path: /healthz
+      port: http
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+    successThreshold: 1
+
+  startupProbe:
+    httpGet:
+      path: /healthz
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 2
+    timeoutSeconds: 1
+    failureThreshold: 30
+
+  readinessProbe:
+    exec:
+      command:
+        - sh
+        - -c
+        - |
+          # First verify the local web service is responding
+          if ! curl -sf http://localhost:8082/healthz >/dev/null 2>&1; then
+            echo "ERROR: Local web service (/healthz) is not responding"
+            exit 1
+          fi
+          TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+
+          if [ -n "$TOKEN" ]; then
+            echo "Attempting to verify Telegram Bot API connectivity..."
+            curl_result=$(curl -sf --connect-timeout 5 \
+              -H "Authorization: Bot ${TOKEN}" \
+              "https://api.telegram.org/bot${TOKEN}/getMe" 2>/dev/null || echo "FAILED")
+
+            if [ -n "$curl_result" ] && echo "$curl_result" | grep -q '"ok":true'; then
+              echo "SUCCESS: Telegram API connectivity verified - bot authenticated successfully"
+              exit 0
+            else
+              # Check for specific error types
+              if echo "$curl_result" | grep -qi '401\|Unauthorized\|Invalid token'; then
+                echo "ERROR: Invalid or unauthorized Telegram bot token configured"
+                exit 1
+              elif echo "$curl_result" | grep -qi '403\|Forbidden\|rate limit'; then
+                echo "WARNING: Telegram API responded with 403/forbidden (possible rate limit)"
+                exit 0
+              else
+                echo "ERROR: Could not complete Telegram API check: $curl_result"
+                exit 1
+              fi
+            fi
+          else
+            echo "INFO: TELEGRAM_BOT_TOKEN not set - skipping Telegram API connectivity check"
+            echo "NOTE: Health check will only verify local web service (basic readiness)"
+            exit 0
+          fi
+
+configMap:
+  config.json: |
+    {
+      "agent_timeout_seconds": 180,
+      "allowed_chat_ids": [],
+      "allowed_user_ids": [9297549219],
+      "embeddings": {
+        "model": "nomic-embed-text",
+        "url": "http://julie-julie-embeddings.julie.svc.cluster.local:11434/v1/embeddings"
+      },
+      "julie_url": "http://julie-julie:8080",
+      "poll_timeout_seconds": 30,
+      "vector_store": {
+        "collection": "telegram_history",
+        "url": "http://julie-julie-qdrant.julie.svc.cluster.local:6333"
+      }
+    }
+
+service:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8082
+      protocol: TCP
+      name: http
+
+pvc:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: nfs-client
+  storage: 1Gi
