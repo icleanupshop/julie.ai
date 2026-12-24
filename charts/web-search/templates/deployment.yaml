@@ -13,6 +13,9 @@ spec:
     metadata:
       labels:
         {{- include "web-search.selectorLabels" . | nindent 8 }}
+        {{- if .Values.telemetry.enabled }}
+        {{- include "web-search.telemetryLabels" . | nindent 8 }}
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       {{- with .Values.nodeSelector }}
@@ -32,6 +35,9 @@ spec:
           command: ["/julie-web-search"]
           args: ["-listen", ":{{ .Values.service.port }}"]
           env:
+            {{- if .Values.telemetry.enabled }}
+            {{- include "web-search.telemetryEnv" (dict "root" . "service" "julie-web-search") | nindent 12 }}
+            {{- end }}
             - name: WEB_SEARCH_PROVIDER
               value: {{ .Values.provider | quote }}
             {{- if eq .Values.provider "searxng" }}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
+	"julie.ai/internal/telemetry"
 )
 
 func NewMCPServer(root *os.Root, knowledge KnowledgeSearcher, remotes ...MCPToolProvider) (*mcpserver.MCPServer, error) {
@@ -18,6 +19,7 @@ func NewMCPServer(root *os.Root, knowledge KnowledgeSearcher, remotes ...MCPTool
 	server := mcpserver.NewMCPServer("Julie tools", "0.1.0",
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithRecovery(),
+		mcpserver.WithToolHandlerMiddleware(telemetry.MCPToolMiddleware),
 	)
 	tools := make([]Tool, 0, 5)
 	if root != nil {
@@ -116,5 +118,5 @@ func NewMCPHTTPHandler(mcpServer *mcpserver.MCPServer, token string) (http.Handl
 		}
 		writer.WriteHeader(http.StatusNoContent)
 	})
-	return mux, nil
+	return telemetry.Handler(mux, "mcp"), nil
 }

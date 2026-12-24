@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,11 +15,12 @@ import (
 	"julie.ai/internal/agent"
 	"julie.ai/internal/knowledge"
 	"julie.ai/internal/sessions"
+	"julie.ai/internal/telemetry"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "Julie:", err)
+		slog.Error("julie exited", "error", err.Error())
 		os.Exit(1)
 	}
 }
@@ -40,6 +42,11 @@ func run() error {
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments; use -prompt for a single question")
 	}
+	stopTelemetry, err := telemetry.Start("julie")
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
 	if *maxSteps < 1 || *timeout <= 0 {
 		return fmt.Errorf("max-steps and timeout must be positive")
 	}

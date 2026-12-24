@@ -17,6 +17,9 @@ spec:
       labels:
         {{- include "julie.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: agent
+        {{- if .Values.telemetry.enabled }}
+        {{- include "julie.telemetryLabels" . | nindent 8 }}
+        {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
@@ -69,6 +72,9 @@ spec:
                   name: {{ .Values.credentials.existingSecret }}
                   key: {{ .Values.credentials.embeddingApiKeyKey }}
                   optional: true
+            {{- if .Values.telemetry.enabled }}
+            {{- include "julie.telemetryEnv" (dict "root" . "service" "julie") | nindent 12 }}
+            {{- end }}
             {{- if .Values.mcp.enabled }}
             - name: JULIE_MCP_URL
               value: "http://{{ include "julie.fullname" . }}-mcp:{{ .Values.mcp.port }}/mcp"

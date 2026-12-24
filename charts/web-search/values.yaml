@@ -30,3 +30,16 @@ resources:
     memory: 128Mi
 
 nodeSelector: {}
+
+# OpenTelemetry export of traces, metrics, and logs. Off by default; when off,
+# the chart renders exactly as before.
+telemetry:
+  enabled: false
+  # OTLP/HTTP endpoint of the collector, e.g. http://otel-collector.observability:4318
+  endpoint: ""
+  environment: production
+  # Record prompts, responses, and tool payloads as OTLP log records (never stderr).
+  captureContent: false
+  # Per-field limit for captured content, in bytes.
+  contentMaxBytes: 16384
+  logLevel: info

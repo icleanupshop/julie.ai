@@ -50,6 +50,22 @@ spec:
             {{- end }}
             - name: LITELLM_TELEMETRY
               value: "False"
+            {{- if .Values.telemetry.enabled }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ required "telemetry.endpoint is required when telemetry.enabled" .Values.telemetry.endpoint | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_SERVICE_NAME
+              value: {{ include "llm-gateway.fullname" . | quote }}
+            - name: OTEL_ENVIRONMENT_NAME
+              value: {{ .Values.telemetry.environment | quote }}
+            - name: LITELLM_OTEL_INTEGRATION_ENABLE_METRICS
+              value: "true"
+            - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+              value: {{ .Values.telemetry.captureContent | toString | quote }}
+            - name: LITELLM_OTEL_INTEGRATION_ENABLE_EVENTS
+              value: {{ .Values.telemetry.captureContent | toString | quote }}
+            {{- end }}
             - name: DISABLE_ADMIN_UI
               value: "True"
             - name: HOME

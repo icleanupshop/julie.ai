@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,11 +13,12 @@ import (
 
 	"julie.ai/internal/agent"
 	"julie.ai/internal/knowledge"
+	"julie.ai/internal/telemetry"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "Julie MCP:", err)
+		slog.Error("julie-mcp exited", "error", err.Error())
 		os.Exit(1)
 	}
 }
@@ -29,6 +31,11 @@ func run() error {
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
 	}
+	stopTelemetry, err := telemetry.Start("julie-mcp")
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
 	token := os.Getenv("JULIE_MCP_TOKEN")
 	if token == "" {
 		return fmt.Errorf("JULIE_MCP_TOKEN is required")

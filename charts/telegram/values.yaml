@@ -40,6 +40,8 @@ vectorStore:
   url: http://julie-julie-qdrant.julie.svc.cluster.local:6333
   collection: telegram_history
 
+nodeSelector: {}
+
 resources:
   requests:
     cpu: 100m
@@ -47,3 +49,16 @@ resources:
   limits:
     cpu: 500m
     memory: 256Mi
+
+# OpenTelemetry export of traces, metrics, and logs. Off by default; when off,
+# the chart renders exactly as before.
+telemetry:
+  enabled: false
+  # OTLP/HTTP endpoint of the collector, e.g. http://otel-collector.observability:4318
+  endpoint: ""
+  environment: production
+  # Record prompts, responses, and tool payloads as OTLP log records (never stderr).
+  captureContent: false
+  # Per-field limit for captured content, in bytes.
+  contentMaxBytes: 16384
+  logLevel: info

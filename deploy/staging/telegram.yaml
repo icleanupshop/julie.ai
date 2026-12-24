@@ -1,0 +1,35 @@
+# Staging Telegram bot (@julieStaging_bot). Needs its own bot token: two pollers on
+# one token split the messages between them. The token lives in the
+# telegram-credentials secret, created by scripts/julie-staging.sh from
+# TELEGRAM_STAGING_BOT_TOKEN; the image tag is set by that script.
+image:
+  repository: 100.0.0.2:30500/julie
+
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-4
+
+state:
+  storageClassName: nfs-client
+  accessMode: ReadWriteMany
+
+telegram:
+  # Any Telegram user may message the staging bot (private chats only; groups are
+  # still rejected). allowedUserIDs is ignored while this is true.
+  allowAllUsers: true
+  allowedUserIDs:
+    - 9297549219
+
+# julie-julie in this namespace is the staging Julie.
+julie:
+  apiURL: http://julie-julie:8080
+
+# Main embeddings service and Qdrant, but a staging-only history collection.
+vectorStore:
+  url: http://julie-julie-qdrant.julie.svc.cluster.local:6333
+  collection: julie_staging_telegram_history
+
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: staging
+  captureContent: true

@@ -42,6 +42,17 @@ ollama:
       model: qwen3.5:9b
       maxTokens: 4096
 
+# OpenTelemetry export from LiteLLM (GenAI spans and metrics per model call).
+# Off by default; when off, the chart renders exactly as before.
+telemetry:
+  enabled: false
+  # OTLP/HTTP base endpoint of the collector, e.g. http://otel-collector.observability:4318
+  endpoint: ""
+  environment: production
+  # LiteLLM can also record message content. Julie records content itself, so
+  # leave this off to avoid storing prompts twice.
+  captureContent: false
+
 nodeSelector: {}
 affinity: {}
 tolerations: []

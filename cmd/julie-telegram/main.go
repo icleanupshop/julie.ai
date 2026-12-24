@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,11 +15,12 @@ import (
 
 	"julie.ai/internal/knowledge"
 	"julie.ai/internal/telegram"
+	"julie.ai/internal/telemetry"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "Julie Telegram:", err)
+		slog.Error("julie-telegram exited", "error", err.Error())
 		os.Exit(1)
 	}
 }
@@ -31,6 +33,11 @@ func run() error {
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
 	}
+	stopTelemetry, err := telemetry.Start("julie-telegram")
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
 	file, err := os.Open(*configPath)
 	if err != nil {
 		return fmt.Errorf("open Telegram configuration: %w", err)

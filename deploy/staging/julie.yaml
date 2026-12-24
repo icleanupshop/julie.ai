@@ -1,0 +1,63 @@
+# Staging Julie (namespace julie-staging). Shares the main embeddings service and
+# Qdrant, but uses its own collections so test chats never reach the main
+# Julie's memory. The image tag is set by scripts/julie-staging.sh.
+image:
+  repository: 100.0.0.2:30500/julie
+
+model:
+  id: julie-default
+  url: http://llm-gateway.julie-staging.svc.cluster.local:4000/v1/chat/completions
+
+credentials:
+  existingSecret: julie-credentials
+  apiKeyKey: gateway-api-key
+
+sessions:
+  storageClassName: local-path
+
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-4
+
+mcp:
+  enabled: true
+  existingSecret: julie-mcp-auth
+  webSearch:
+    enabled: true
+  telegram:
+    enabled: true
+    endpoint: http://telegram-telegram:8082/mcp
+    existingSecret: telegram-mcp-auth
+    tokenKey: token
+  nodeSelector:
+    kubernetes.io/hostname: pi-100-0-0-4
+  workspace:
+    storageClassName: nfs-client
+    accessMode: ReadWriteMany
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+knowledge:
+  enabled: true
+  embeddings:
+    url: http://julie-julie-embeddings.julie.svc.cluster.local:11434/v1/embeddings
+    model: nomic-embed-text
+  vectorStore:
+    url: http://julie-julie-qdrant.julie.svc.cluster.local:6333
+    collection: julie_staging_knowledge
+  local:
+    enabled: false
+
+soul:
+  existingConfigMap: julie-soul
+
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: staging
+  captureContent: true
+  genaiProvider: ollama

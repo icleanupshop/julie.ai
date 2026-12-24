@@ -6,14 +6,39 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 	"julie.ai/internal/sessions"
+	"julie.ai/internal/telemetry"
 )
+
+var (
+	serverTracer           = otel.Tracer("julie.ai/server")
+	serverMeter            = otel.Meter("julie.ai/server")
+	rejectedRequests, _    = serverMeter.Int64Counter("julie.http.rejected", metric.WithDescription("Requests rejected because all agent slots were busy"))
+	memoryWriteFailures, _ = serverMeter.Int64Counter("julie.memory.write_failures", metric.WithDescription("Conversation turns that could not be stored in memory"))
+)
+
+// traced runs a session-store operation inside a child span.
+func traced[T any](ctx context.Context, name string, operation func(context.Context) (T, error)) (T, error) {
+	ctx, span := serverTracer.Start(ctx, name)
+	defer span.End()
+	value, err := operation(ctx)
+	if err != nil && !errors.Is(err, sessions.ErrNotFound) {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, name+" failed")
+	}
+	return value, err
+}
 
 type sessionRepository interface {
 	Create(context.Context) (sessions.Session, error)
@@ -34,6 +59,8 @@ func newHTTPHandler(timeout time.Duration, sessionStore sessionRepository,
 		case slots <- struct{}{}:
 			return true
 		default:
+			rejectedRequests.Add(context.Background(), 1)
+			slog.Warn("request rejected: all agent slots busy")
 			http.Error(writer, "too many concurrent requests", http.StatusTooManyRequests)
 			return false
 		}
@@ -99,7 +126,11 @@ func newHTTPHandler(timeout time.Duration, sessionStore sessionRepository,
 		ctx, cancel := context.WithTimeout(request.Context(), timeout)
 		defer cancel()
 		sessionID := request.PathValue("sessionID")
-		history, err := sessionStore.History(ctx, sessionID)
+		ctx = telemetry.WithConversation(ctx, sessionID)
+		trace.SpanFromContext(ctx).SetAttributes(sessionAttribute(sessionID))
+		history, err := traced(ctx, "session.history", func(ctx context.Context) ([]sessions.Message, error) {
+			return sessionStore.History(ctx, sessionID)
+		})
 		if errors.Is(err, sessions.ErrNotFound) {
 			http.NotFound(writer, request)
 			return
@@ -117,14 +148,19 @@ func newHTTPHandler(timeout time.Duration, sessionStore sessionRepository,
 			writeAgentError(writer, ctx, err)
 			return
 		}
-		turnID, err := sessionStore.Append(ctx, sessionID, prompt, answer)
+		turnID, err := traced(ctx, "session.append", func(ctx context.Context) (int64, error) {
+			return sessionStore.Append(ctx, sessionID, prompt, answer)
+		})
 		if err != nil {
 			http.Error(writer, "could not save session turn", http.StatusInternalServerError)
 			return
 		}
 		if remember != nil {
-			if err := remember(ctx, sessionID, turnID, prompt, answer); err != nil {
-				fmt.Fprintln(os.Stderr, "Julie conversation memory:", err)
+			if _, err := traced(ctx, "memory.remember", func(ctx context.Context) (struct{}, error) {
+				return struct{}{}, remember(ctx, sessionID, turnID, prompt, answer)
+			}); err != nil {
+				memoryWriteFailures.Add(ctx, 1)
+				slog.WarnContext(ctx, "conversation memory write failed", "error", err.Error())
 			}
 		}
 		writeJSON(writer, http.StatusOK, map[string]string{"session_id": sessionID, "answer": answer})
@@ -146,7 +182,7 @@ func newHTTPHandler(timeout time.Duration, sessionStore sessionRepository,
 		}
 		writer.WriteHeader(http.StatusNoContent)
 	})
-	return mux
+	return telemetry.Handler(mux, "julie")
 }
 
 func decodePrompt(writer http.ResponseWriter, request *http.Request) (string, bool) {
@@ -180,11 +216,11 @@ func writeJSON(writer http.ResponseWriter, status int, value any) {
 }
 
 func writeAgentError(writer http.ResponseWriter, ctx context.Context, err error) {
-	fmt.Fprintln(os.Stderr, "Julie request:", err)
 	status := http.StatusBadGateway
 	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
 		status = http.StatusGatewayTimeout
 	}
+	slog.ErrorContext(ctx, "agent request failed", "error", err.Error(), "http.response.status_code", status)
 	http.Error(writer, "agent request failed", status)
 }
 
@@ -203,7 +239,7 @@ func serveHTTP(ctx context.Context, address string, handler http.Handler, timeou
 	}
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
-	fmt.Fprintln(os.Stderr, "Julie HTTP API listening on", listener.Addr())
+	slog.Info("Julie HTTP API listening", "address", listener.Addr().String())
 	select {
 	case err := <-result:
 		return err
@@ -216,4 +252,8 @@ func serveHTTP(ctx context.Context, address string, handler http.Handler, timeou
 		}
 		return nil
 	}
+}
+
+func sessionAttribute(sessionID string) attribute.KeyValue {
+	return attribute.String("gen_ai.conversation.id", sessionID)
 }

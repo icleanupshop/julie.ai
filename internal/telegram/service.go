@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"julie.ai/internal/knowledge"
+	"julie.ai/internal/telemetry"
 )
 
 type Config struct {
@@ -110,9 +111,10 @@ func NewService(config Config, token string, store HistoryStore, state StateRepo
 		julieURL:     strings.TrimRight(config.JulieURL, "/"),
 		store:        store,
 		state:        state,
-		http:         &http.Client{Timeout: time.Duration(config.PollTimeoutSeconds+10) * time.Second},
-		agentHTTP:    &http.Client{Timeout: time.Duration(config.AgentTimeoutSeconds+10) * time.Second},
-		apiOrigin:    "https://api.telegram.org",
+		// Telegram API URLs contain the bot token, so that client records redacted URLs only.
+		http:      &http.Client{Timeout: time.Duration(config.PollTimeoutSeconds+10) * time.Second, Transport: telemetry.RedactedTransport(nil)},
+		agentHTTP: &http.Client{Timeout: time.Duration(config.AgentTimeoutSeconds+10) * time.Second, Transport: telemetry.Transport(nil)},
+		apiOrigin: "https://api.telegram.org",
 	}
 	for _, id := range config.AllowedChatIDs {
 		if id == 0 {
@@ -132,7 +134,7 @@ func NewService(config Config, token string, store HistoryStore, state StateRepo
 func (service *Service) Poll(ctx context.Context) {
 	lastUpdateID, err := service.state.LastUpdateID(ctx)
 	if err != nil {
-		log.Printf("Telegram update state unavailable: %v", err)
+		slog.ErrorContext(ctx, "telegram update state unavailable", "error", err.Error())
 		return
 	}
 	offset := int64(0)
@@ -145,7 +147,8 @@ func (service *Service) Poll(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			log.Printf("Telegram polling failed: %v", err)
+			pollErrors.Add(ctx, 1)
+			slog.WarnContext(ctx, "telegram polling failed", "error", err.Error())
 			if !wait(ctx, 2*time.Second) {
 				return
 			}
@@ -155,13 +158,13 @@ func (service *Service) Poll(ctx context.Context) {
 			if item.ID <= lastUpdateID {
 				continue
 			}
-			if err := service.processUpdate(ctx, item); err != nil {
-				log.Printf("Telegram update processing failed: %v", err)
+			if err := service.tracedUpdate(ctx, item); err != nil {
+				slog.ErrorContext(ctx, "telegram update processing failed", "telegram.update_id", item.ID, "error", err.Error())
 				break
 			}
 			if item.ID > lastUpdateID {
 				if err := service.state.SetLastUpdateID(ctx, item.ID); err != nil {
-					log.Printf("Telegram update checkpoint failed: %v", err)
+					slog.ErrorContext(ctx, "telegram update checkpoint failed", "telegram.update_id", item.ID, "error", err.Error())
 					break
 				}
 				lastUpdateID = item.ID
@@ -397,10 +400,11 @@ func (service *Service) sendMessage(ctx context.Context, chatID int64, text stri
 	if !response.OK || response.Result.MessageID < 1 {
 		return 0, false, fmt.Errorf("Telegram sendMessage failed: %s", response.Description)
 	}
+	messagesSent.Add(ctx, 1)
 	historyEmbedded := true
 	if err := service.store.RememberTelegramMessage(ctx, chatID, 0, response.Result.MessageID, "outgoing", text); err != nil {
 		historyEmbedded = false
-		log.Printf("Telegram message sent but history embedding failed: %v", err)
+		slog.WarnContext(ctx, "telegram message sent but history embedding failed", "error", err.Error())
 	}
 	return response.Result.MessageID, historyEmbedded, nil
 }
