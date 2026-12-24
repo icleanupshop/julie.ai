@@ -41,5 +41,8 @@ data:
     litellm_settings:
       drop_params: true
       telemetry: false
+      {{- if .Values.telemetry.enabled }}
+      callbacks: ["otel"]
+      {{- end }}
     general_settings:
       master_key: os.environ/LITELLM_MASTER_KEY

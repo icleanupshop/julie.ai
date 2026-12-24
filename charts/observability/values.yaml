@@ -1,0 +1,105 @@
+# OpenTelemetry-based observability for Julie.
+#
+#   services ──OTLP──▶ gateway collector ──▶ Tempo (traces), Loki (logs), Prometheus (metrics)
+#   container logs, kubelet stats ──▶ per-node agent collector ──▶ gateway
+#
+# Grafana is provisioned with all three as linked datasources. Every backend also
+# exposes its own query API (TraceQL, LogQL, PromQL) for a custom UI later.
+
+clusterName: julie-k3s
+
+images:
+  collector: otel/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0 # 0.167.0
+  loki: grafana/loki@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e # 3.7.11
+  tempo: grafana/tempo@sha256:e9b87299373f864bcab2ec24e7c65a02569128587f7db375fd2f6d7a0cd2a745 # 2.10.11
+  prometheus: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c # v3.17.0
+  grafana: grafana/grafana@sha256:5cf32674cdaa0bea5946ed2cfa4aa99ed7dc14e1665f365d6b45828e1c3d6e29 # 13.0.16
+pullPolicy: IfNotPresent
+
+# Per-node collector: container logs (filelog) and kubelet resource metrics.
+agent:
+  enabled: true
+  # Nodes that must not run the agent (for example nodes that are down or cordoned;
+  # DaemonSets ignore cordons).
+  excludeNodes: []
+  # Namespaces whose container logs are not collected (the collector's own
+  # namespace is always excluded to avoid feedback loops).
+  excludeNamespaces: []
+  kubeletStatsInterval: 60s
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 160Mi
+
+# Central collector: OTLP from services, scrapes, redaction, export to backends.
+gateway:
+  nodeSelector: {}
+  # Extra Prometheus scrape targets (host:port), e.g. Qdrant's /metrics.
+  scrapeTargets: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 320Mi
+
+loki:
+  nodeSelector: {}
+  retention: 168h
+  storage:
+    size: 10Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+tempo:
+  nodeSelector: {}
+  retention: 168h
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+prometheus:
+  nodeSelector: {}
+  retention: 15d
+  # Hard cap on TSDB size; the oldest blocks are dropped first.
+  retentionSize: 2GB
+  storage:
+    size: 4Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+grafana:
+  enabled: true
+  nodeSelector: {}
+  # Secret with key "admin-password" for the Grafana admin user.
+  adminSecret: grafana-admin
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi

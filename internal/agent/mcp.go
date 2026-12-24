@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
+	"julie.ai/internal/telemetry"
 )
 
 const maxMCPToolResultBytes = 256 << 10
@@ -162,8 +164,9 @@ func (remote *MCPToolClient) reconnect(ctx context.Context) error {
 		_ = remote.client.Close()
 	}
 	connected, err := client.NewStreamableHttpClient(remote.endpoint,
+		// The instrumented client injects W3C trace context so MCP servers join the trace.
+		transport.WithHTTPBasicClient(&http.Client{Timeout: 150 * time.Second, Transport: telemetry.Transport(nil)}),
 		transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + remote.token}),
-		transport.WithHTTPTimeout(150*time.Second),
 	)
 	if err != nil {
 		return fmt.Errorf("create MCP client: %w", err)

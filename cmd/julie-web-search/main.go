@@ -5,18 +5,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"julie.ai/internal/telemetry"
 	"julie.ai/internal/websearch"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "Julie Web Search:", err)
+		slog.Error("julie-web-search exited", "error", err.Error())
 		os.Exit(1)
 	}
 }
@@ -27,6 +29,11 @@ func run() error {
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
 	}
+	stopTelemetry, err := telemetry.Start("julie-web-search")
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry()
 	searcher, err := newSearcher()
 	if err != nil {
 		return err

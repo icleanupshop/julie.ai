@@ -10,12 +10,14 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"julie.ai/internal/agent"
+	"julie.ai/internal/telemetry"
 )
 
 func (service *Service) MCPHandler(token string) (http.Handler, error) {
 	server := mcpserver.NewMCPServer("Julie Telegram", "0.1.0",
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithRecovery(),
+		mcpserver.WithToolHandlerMiddleware(telemetry.MCPToolMiddleware),
 	)
 	server.AddTool(mcp.Tool{
 		Name:           "telegram_send_message",

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"julie.ai/internal/telemetry"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,6 +27,8 @@ func NewSearXNG(baseURL string) (*SearXNG, error) {
 		endpoint: base.JoinPath("search").String(),
 		client: &http.Client{
 			Timeout: 8 * time.Second,
+			// Search URLs carry the user's query; record them without it.
+			Transport: telemetry.RedactedTransport(nil),
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

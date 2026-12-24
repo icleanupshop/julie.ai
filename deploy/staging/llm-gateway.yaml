@@ -1,0 +1,8 @@
+# Staging gateway on the workstation Ollama, with OpenTelemetry on.
+# Layered after charts/llm-gateway/values-ollama.yaml.
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-4
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: staging

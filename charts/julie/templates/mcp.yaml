@@ -54,6 +54,9 @@ spec:
       labels:
         {{- include "julie.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: mcp
+        {{- if .Values.telemetry.enabled }}
+        {{- include "julie.telemetryLabels" . | nindent 8 }}
+        {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
@@ -86,6 +89,9 @@ spec:
             - "-workspace"
             - "/workspace"
           env:
+            {{- if .Values.telemetry.enabled }}
+            {{- include "julie.telemetryEnv" (dict "root" . "service" "julie-mcp") | nindent 12 }}
+            {{- end }}
             - name: JULIE_MCP_TOKEN
               valueFrom:
                 secretKeyRef:

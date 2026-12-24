@@ -1,0 +1,131 @@
+{{- $components := list
+  (dict "name" "loki" "uid" 10001 "port" 3100 "image" .Values.images.loki "values" .Values.loki
+        "config" (include "observability.lokiConfig" .) "mount" "/loki"
+        "args" (list "-config.file=/etc/backend/config.yaml" "-target=all")
+        "extraPorts" (list)
+        "probe" "/ready")
+  (dict "name" "tempo" "uid" 10001 "port" 3200 "image" .Values.images.tempo "values" .Values.tempo
+        "config" (include "observability.tempoConfig" .) "mount" "/var/tempo"
+        "args" (list "-config.file=/etc/backend/config.yaml")
+        "extraPorts" (list (dict "name" "otlp-grpc" "port" 4317) (dict "name" "otlp-http" "port" 4318))
+        "probe" "/ready")
+  (dict "name" "prometheus" "uid" 65534 "port" 9090 "image" .Values.images.prometheus "values" .Values.prometheus
+        "config" (include "observability.prometheusConfig" .) "mount" "/prometheus"
+        "args" (list "--config.file=/etc/backend/config.yaml" "--storage.tsdb.path=/prometheus"
+                     (printf "--storage.tsdb.retention.time=%s" .Values.prometheus.retention)
+                     (printf "--storage.tsdb.retention.size=%s" .Values.prometheus.retentionSize)
+                     "--web.enable-otlp-receiver" "--web.listen-address=:9090")
+        "extraPorts" (list)
+        "probe" "/-/ready")
+}}
+{{- range $components }}
+{{- $sel := dict "root" $ "component" .name }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "observability.labels" $ | nindent 4 }}
+data:
+  config.yaml: |
+    {{- .config | nindent 4 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .name }}-data
+  labels:
+    {{- include "observability.labels" $ | nindent 4 }}
+  annotations:
+    # Keep collected data if the release is uninstalled by mistake.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .values.storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .values.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "observability.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    # Single writer on a ReadWriteOnce volume.
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "observability.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "observability.selector" $sel | nindent 8 }}
+      annotations:
+        checksum/config: {{ .config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "observability.podSecurity" (dict "uid" .uid) | nindent 8 }}
+      {{- with .values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .name }}
+          image: {{ .image | quote }}
+          imagePullPolicy: {{ $.Values.pullPolicy }}
+          args: {{ toJson .args }}
+          ports:
+            - {name: http, containerPort: {{ .port }}}
+            {{- range .extraPorts }}
+            - {name: {{ .name }}, containerPort: {{ .port }}}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: {{ .probe }}, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          securityContext:
+            {{- include "observability.containerSecurity" $ | nindent 12 }}
+          resources:
+            {{- toYaml .values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/backend, readOnly: true}
+            - {name: data, mountPath: {{ .mount }}}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .name }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .name }}-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "observability.labels" $ | nindent 4 }}
+spec:
+  selector:
+    {{- include "observability.selector" $sel | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .port }}, targetPort: http}
+    {{- range .extraPorts }}
+    - {name: {{ .name }}, port: {{ .port }}, targetPort: {{ .name }}}
+    {{- end }}
+{{- end }}

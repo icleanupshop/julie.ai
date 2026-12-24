@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"julie.ai/internal/agent"
+	"julie.ai/internal/telemetry"
 )
 
 type Searcher interface {
@@ -21,6 +25,7 @@ func MCPHandler(searcher Searcher, token string) (http.Handler, error) {
 	server := mcpserver.NewMCPServer("Julie Web Search", "0.1.0",
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithRecovery(),
+		mcpserver.WithToolHandlerMiddleware(telemetry.MCPToolMiddleware),
 	)
 	server.AddTool(mcp.Tool{
 		Name:           "web_search",
@@ -51,10 +56,17 @@ func MCPHandler(searcher Searcher, token string) (http.Handler, error) {
 		if limit < 1 || limit > 10 {
 			return mcp.NewToolResultError("limit must be between 1 and 10"), nil
 		}
+		span := trace.SpanFromContext(ctx)
+		span.SetAttributes(attribute.Int("julie.web_search.limit", limit))
+		if telemetry.CaptureContent() {
+			telemetry.LogContent(ctx, "julie.web_search.query", telemetry.ContentAttrs("julie.web_search.query", query)...)
+		}
 		results, err := searcher.Search(ctx, query, limit)
 		if err != nil {
+			slog.WarnContext(ctx, "web search failed", "error", err.Error())
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		span.SetAttributes(attribute.Int("julie.web_search.results", len(results)))
 		output, err := json.Marshal(results)
 		if err != nil {
 			return mcp.NewToolResultError("encode web search results"), nil

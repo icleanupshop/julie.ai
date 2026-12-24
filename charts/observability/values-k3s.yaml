@@ -1,0 +1,34 @@
+# Placement on the Julie k3s cluster.
+#   pi-100-0-0-4: most RAM -> collector gateway, Loki, Tempo, Grafana (data on NFS)
+#   rp4-01: most disk -> Prometheus on local-path (Prometheus does not support NFS)
+#   pi-100-0-0-3 (1 GB RAM): only the per-node agent
+agent:
+  excludeNodes: [laptop-1]
+
+gateway:
+  nodeSelector:
+    kubernetes.io/hostname: pi-100-0-0-4
+  scrapeTargets:
+    - julie-julie-qdrant.julie.svc.cluster.local:6333
+
+loki:
+  nodeSelector:
+    kubernetes.io/hostname: pi-100-0-0-4
+  storage:
+    storageClassName: nfs-client
+
+tempo:
+  nodeSelector:
+    kubernetes.io/hostname: pi-100-0-0-4
+  storage:
+    storageClassName: nfs-client
+
+prometheus:
+  nodeSelector:
+    kubernetes.io/hostname: rp4-01
+  storage:
+    storageClassName: local-path
+
+grafana:
+  nodeSelector:
+    kubernetes.io/hostname: pi-100-0-0-4

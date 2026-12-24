@@ -1,0 +1,77 @@
+{{- $sel := dict "root" . "component" "otel-gateway" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-gateway
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- include "observability.gatewayConfig" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-gateway
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "observability.selector" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "observability.selector" $sel | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "observability.gatewayConfig" . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "observability.podSecurity" (dict "uid" 10001) | nindent 8 }}
+      {{- with .Values.gateway.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: collector
+          image: {{ .Values.images.collector | quote }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          args: ["--config=/etc/otelcol/config.yaml"]
+          env:
+            - name: GOMEMLIMIT
+              value: {{ printf "%dMiB" (div (mul (trimSuffix "Mi" .Values.gateway.resources.limits.memory | int) 8) 10) | quote }}
+          ports:
+            - {name: otlp-grpc, containerPort: 4317}
+            - {name: otlp-http, containerPort: 4318}
+            - {name: health, containerPort: 13133}
+          readinessProbe:
+            httpGet: {path: /, port: health}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: health}
+            periodSeconds: 30
+          securityContext:
+            {{- include "observability.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/otelcol, readOnly: true}
+      volumes:
+        - name: config
+          configMap:
+            name: otel-gateway
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-gateway
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "observability.selector" $sel | nindent 4 }}
+  ports:
+    - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc}
+    - {name: otlp-http, port: 4318, targetPort: otlp-http}

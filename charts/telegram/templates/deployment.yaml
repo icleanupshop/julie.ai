@@ -17,10 +17,17 @@ spec:
       labels:
         app.kubernetes.io/name: {{ .Chart.Name }}
         app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- if .Values.telemetry.enabled }}
+        {{- include "telegram.telemetryLabels" . | nindent 8 }}
+        {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       terminationGracePeriodSeconds: 60
       securityContext:
         runAsNonRoot: true
@@ -35,6 +42,9 @@ spec:
           command: ["/julie-telegram"]
           args: ["-config", "/etc/julie-telegram/config.json", "-state-db", "/var/lib/julie-telegram/state.db", "-listen", ":{{ .Values.service.port }}"]
           env:
+            {{- if .Values.telemetry.enabled }}
+            {{- include "telegram.telemetryEnv" (dict "root" . "service" "julie-telegram") | nindent 12 }}
+            {{- end }}
             - name: TELEGRAM_BOT_TOKEN
               valueFrom:
                 secretKeyRef:

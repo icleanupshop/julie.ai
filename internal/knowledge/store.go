@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"julie.ai/internal/telemetry"
 	"math"
 	"net/http"
 	"net/url"
@@ -72,7 +73,7 @@ func NewStore(embedding EmbeddingConfig, vectors VectorStoreConfig, apiKey strin
 		apiKey:         apiKey,
 		qdrantURL:      strings.TrimRight(vectors.URL, "/"),
 		collection:     collection,
-		http:           &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http:           &http.Client{Timeout: 30 * time.Second, Transport: telemetry.Transport(nil), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
 
