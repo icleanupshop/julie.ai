@@ -14,6 +14,14 @@ gateway:
     kubernetes.io/hostname: iseeyou
   scrapeTargets:
     - julie-julie-qdrant.julie.svc.cluster.local:6333
+  # Authenticated NodePort exposure for off-cluster hosts (trusted LAN only,
+  # plaintext Basic auth): HTTP on any node IP :30418, gRPC on :30417.
+  # Secret otel-gateway-external-auth holds key "htpasswd" (user:password
+  # per line); created out-of-band, not by Helm. See docs/observability.md.
+  external:
+    enabled: true
+    auth:
+      existingSecret: otel-gateway-external-auth
 
 loki:
   nodeSelector:

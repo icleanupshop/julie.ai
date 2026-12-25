@@ -108,6 +108,35 @@ APIs for a custom UI (all ClusterIP services in `observability`): Tempo
 `http://tempo:3200/api/search`, `/api/v2/traces/<id>`; Loki
 `http://loki:3100/loki/api/v1/query_range`; Prometheus `http://prometheus:9090/api/v1/query`.
 
+## External senders
+
+Off-cluster hosts (on the trusted LAN) can send OTLP to the gateway over
+NodePort when `gateway.external.enabled: true` (set in `values-k3s.yaml`):
+HTTP on any node IP `:30418`, gRPC on `:30417`. This is a second, separate
+receiver — the internal `4317`/`4318` ClusterIP receiver used by in-cluster
+services stays unauthenticated and unchanged.
+
+The external receiver requires HTTP Basic auth (`basic_auth/server`
+extension, no TLS — LAN only). Credentials come from an out-of-band Secret
+with key `htpasswd`, one `username:password` per line:
+
+```
+printf 'external-user:%s\n' "$(openssl rand -hex 24)" > /tmp/htpasswd
+kubectl -n observability create secret generic otel-gateway-external-auth \
+  --from-file=htpasswd=/tmp/htpasswd
+rm /tmp/htpasswd
+helm upgrade observability charts/observability -n observability \
+  -f charts/observability/values-k3s.yaml --wait --timeout 5m
+```
+
+Send with `curl -u <user>:<password> -X POST http://<node-ip>:30418/v1/traces
+-H 'Content-Type: application/json' -d '<otlp/json>'` (no credentials → `401`).
+The password is retrievable as
+`kubectl -n observability get secret otel-gateway-external-auth -o jsonpath='{.data.htpasswd}' | base64 -d`.
+Rotating credentials requires restarting the `otel-gateway` pod (the htpasswd
+file is read at startup). The Service becomes `type: NodePort` only while
+`gateway.external.enabled` is true.
+
 ## Placement and resources
 
 | Component | Node | Requests | Storage |

@@ -39,6 +39,25 @@ gateway:
   nodeSelector: {}
   # Extra Prometheus scrape targets (host:port), e.g. Qdrant's /metrics.
   scrapeTargets: []
+  # Optional authenticated exposure for hosts/services outside the cluster.
+  # When enabled, a second OTLP receiver listens on the ports below and the
+  # Service becomes type: NodePort, so any node IP publishes the NodePorts.
+  # Authentication is mandatory: the receiver requires HTTP Basic auth
+  # (basic_auth/server extension) and the internal 4317/4318 receiver is
+  # unaffected. NodePort traffic is plaintext — keep this on a trusted LAN.
+  external:
+    enabled: false
+    # Container ports for the external receiver.
+    grpcPort: 4319
+    httpPort: 4320
+    # NodePorts published on every node (Kubernetes range 30000-32767).
+    grpcNodePort: 30417
+    httpNodePort: 30418
+    auth:
+      # Existing Secret (in the release namespace) holding htpasswd-formatted
+      # credentials, one "username:password" per line. Required when enabled.
+      existingSecret: ""
+      htpasswdKey: htpasswd
   resources:
     requests:
       cpu: 50m
