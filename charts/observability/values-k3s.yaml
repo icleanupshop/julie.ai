@@ -1,34 +1,41 @@
-# Placement on the Julie k3s cluster.
-#   pi-100-0-0-4: most RAM -> collector gateway, Loki, Tempo, Grafana (data on NFS)
-#   rp4-01: most disk -> Prometheus on local-path (Prometheus does not support NFS)
+# Placement on the Julie k3s cluster (migrated to iseeyou, helm revision 8).
+#   iseeyou (amd64, 16 CPU / ~15 Gi RAM): Grafana, Loki, Tempo, Prometheus,
+#     otel-gateway — backends on local-path PVCs (loki-data-iseeyou 10 Gi,
+#     tempo-data-iseeyou 5 Gi, prometheus-data-iseeyou 4 Gi); Grafana
+#     uses emptyDir (no PVC).
+#   pi-100-0-0-4: no observability workload (otel-agent only).
+#   rp4-01: no observability workload (only the local-path-provisioner).
 #   pi-100-0-0-3 (1 GB RAM): only the per-node agent
 agent:
   excludeNodes: [laptop-1]
 
 gateway:
   nodeSelector:
-    kubernetes.io/hostname: pi-100-0-0-4
+    kubernetes.io/hostname: iseeyou
   scrapeTargets:
     - julie-julie-qdrant.julie.svc.cluster.local:6333
 
 loki:
   nodeSelector:
-    kubernetes.io/hostname: pi-100-0-0-4
+    kubernetes.io/hostname: iseeyou
   storage:
-    storageClassName: nfs-client
+    storageClassName: local-path
+    claimName: loki-data-iseeyou
 
 tempo:
   nodeSelector:
-    kubernetes.io/hostname: pi-100-0-0-4
+    kubernetes.io/hostname: iseeyou
   storage:
-    storageClassName: nfs-client
+    storageClassName: local-path
+    claimName: tempo-data-iseeyou
 
 prometheus:
   nodeSelector:
-    kubernetes.io/hostname: rp4-01
+    kubernetes.io/hostname: iseeyou
   storage:
     storageClassName: local-path
+    claimName: prometheus-data-iseeyou
 
 grafana:
   nodeSelector:
-    kubernetes.io/hostname: pi-100-0-0-4
+    kubernetes.io/hostname: iseeyou

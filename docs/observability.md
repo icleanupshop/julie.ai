@@ -113,8 +113,12 @@ APIs for a custom UI (all ClusterIP services in `observability`): Tempo
 | Component | Node | Requests | Storage |
 |---|---|---|---|
 | otel-agent (DaemonSet) | every Pi (not laptop-1) | 64 Mi each | hostPath offsets |
-| otel-gateway, Loki, Tempo, Grafana | pi-100-0-0-4 | 128 + 256 + 256 + 128 Mi | Loki 10 Gi, Tempo 5 Gi on `nfs-client` |
-| Prometheus | rp4-01 | 256 Mi | 4 Gi `local-path`, capped at 2 GB / 15 days |
+| Grafana, Loki, Tempo, Prometheus, otel-gateway | iseeyou | 128 + 256 + 256 + 256 + 128 Mi | Loki 10 Gi, Tempo 5 Gi, Prometheus 4 Gi on `local-path` (Grafana `emptyDir`); Prometheus capped at 2 GB / 15 days |
+| (agent only) | pi-100-0-0-4 | 64 Mi | — |
+| (none; local-path-provisioner only) | rp4-01 | — | — |
+| (agent only) | pi-100-0-0-3 | 64 Mi | — |
+
+Each backend's PVC name defaults to `<name>-data` and can be overridden with `<component>.storage.claimName`.
 
 `scripts/cluster-resource-gate.sh` checks every schedulable node against fixed
 limits: memory requests ≤ 80%, memory in use ≤ 75%, disk ≤ 75%, and no pressure

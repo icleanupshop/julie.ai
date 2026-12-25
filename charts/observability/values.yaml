@@ -53,6 +53,8 @@ loki:
   storage:
     size: 10Gi
     storageClassName: ""
+    # PVC name; empty renders "<name>-data" (e.g. loki-data).
+    claimName: ""
   resources:
     requests:
       cpu: 100m
@@ -67,6 +69,8 @@ tempo:
   storage:
     size: 5Gi
     storageClassName: ""
+    # PVC name; empty renders "<name>-data" (e.g. tempo-data).
+    claimName: ""
   resources:
     requests:
       cpu: 100m
@@ -83,6 +87,8 @@ prometheus:
   storage:
     size: 4Gi
     storageClassName: ""
+    # PVC name; empty renders "<name>-data" (e.g. prometheus-data).
+    claimName: ""
   resources:
     requests:
       cpu: 100m
@@ -96,6 +102,14 @@ grafana:
   nodeSelector: {}
   # Secret with key "admin-password" for the Grafana admin user.
   adminSecret: grafana-admin
+  # Off by default: Grafana's data lives in an emptyDir (provisioning files
+  # carry the configuration). Enable only to persist the Grafana database.
+  storage:
+    enabled: false
+    size: 1Gi
+    storageClassName: ""
+    # PVC name; empty renders "grafana-data".
+    claimName: ""
   resources:
     requests:
       cpu: 50m

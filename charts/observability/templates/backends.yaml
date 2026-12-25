@@ -20,6 +20,7 @@
 }}
 {{- range $components }}
 {{- $sel := dict "root" $ "component" .name }}
+{{- $claimName := .values.storage.claimName | default (printf "%s-data" .name) }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -34,7 +35,7 @@ data:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ .name }}-data
+  name: {{ $claimName }}
   labels:
     {{- include "observability.labels" $ | nindent 4 }}
   annotations:
@@ -109,7 +110,7 @@ spec:
             name: {{ .name }}
         - name: data
           persistentVolumeClaim:
-            claimName: {{ .name }}-data
+            claimName: {{ $claimName }}
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
