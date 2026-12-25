@@ -1,5 +1,6 @@
 {{- if .Values.grafana.enabled }}
 {{- $sel := dict "root" . "component" "grafana" }}
+{{- $claimName := .Values.grafana.storage.claimName | default "grafana-data" }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -73,6 +74,26 @@ data:
   {{ base $path }}: |
     {{- $.Files.Get $path | nindent 4 }}
   {{- end }}
+{{- if .Values.grafana.storage.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $claimName }}
+  labels:
+    {{- include "observability.labels" . | nindent 4 }}
+  annotations:
+    # Keep collected data if the release is uninstalled by mistake.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.grafana.storage.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.grafana.storage.size }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -138,10 +159,16 @@ spec:
             - {name: datasources, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true}
             - {name: dashboards, mountPath: /var/lib/grafana-dashboards, readOnly: true}
       volumes:
+        {{- if .Values.grafana.storage.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $claimName }}
+        {{- else }}
         # Settings live in provisioning files; nothing in Grafana's database needs keeping.
         - name: data
           emptyDir:
             sizeLimit: 512Mi
+        {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
