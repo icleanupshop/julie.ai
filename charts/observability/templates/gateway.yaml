@@ -45,6 +45,10 @@ spec:
           ports:
             - {name: otlp-grpc, containerPort: 4317}
             - {name: otlp-http, containerPort: 4318}
+            {{- if .Values.gateway.external.enabled }}
+            - {name: grpc-ext, containerPort: {{ .Values.gateway.external.grpcPort }}}
+            - {name: http-ext, containerPort: {{ .Values.gateway.external.httpPort }}}
+            {{- end }}
             - {name: health, containerPort: 13133}
           readinessProbe:
             httpGet: {path: /, port: health}
@@ -58,11 +62,27 @@ spec:
             {{- toYaml .Values.gateway.resources | nindent 12 }}
           volumeMounts:
             - {name: config, mountPath: /etc/otelcol, readOnly: true}
+            {{- if .Values.gateway.external.enabled }}
+            - {name: external-htpasswd, mountPath: /etc/otelcol/external-htpasswd, readOnly: true}
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: otel-gateway
+        {{- if .Values.gateway.external.enabled }}
+        - name: external-htpasswd
+          secret:
+            secretName: {{ required "gateway.external.auth.existingSecret is required when gateway.external.enabled is true" .Values.gateway.external.auth.existingSecret | quote }}
+            items:
+              - key: {{ .Values.gateway.external.auth.htpasswdKey | quote }}
+                path: {{ .Values.gateway.external.auth.htpasswdKey | quote }}
+        {{- end }}
 ---
+{{- if .Values.gateway.external.enabled }}
+{{- if or (lt (int .Values.gateway.external.grpcNodePort) 30000) (gt (int .Values.gateway.external.grpcNodePort) 32767) (lt (int .Values.gateway.external.httpNodePort) 30000) (gt (int .Values.gateway.external.httpNodePort) 32767) (eq (int .Values.gateway.external.grpcNodePort) (int .Values.gateway.external.httpNodePort)) }}
+{{- fail "gateway.external grpcNodePort/httpNodePort must be distinct and within 30000-32767" }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -70,8 +90,15 @@ metadata:
   labels:
     {{- include "observability.labels" . | nindent 4 }}
 spec:
+  {{- if .Values.gateway.external.enabled }}
+  type: NodePort
+  {{- end }}
   selector:
     {{- include "observability.selector" $sel | nindent 4 }}
   ports:
     - {name: otlp-grpc, port: 4317, targetPort: otlp-grpc}
     - {name: otlp-http, port: 4318, targetPort: otlp-http}
+    {{- if .Values.gateway.external.enabled }}
+    - {name: grpc-ext, port: {{ .Values.gateway.external.grpcPort }}, targetPort: grpc-ext, nodePort: {{ .Values.gateway.external.grpcNodePort }}}
+    - {name: http-ext, port: {{ .Values.gateway.external.httpPort }}, targetPort: http-ext, nodePort: {{ .Values.gateway.external.httpNodePort }}}
+    {{- end }}

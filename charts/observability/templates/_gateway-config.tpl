@@ -2,6 +2,13 @@
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
+  {{- if .Values.gateway.external.enabled }}
+  # Basic-auth gate for the external (NodePort) receiver only. The internal
+  # 4317/4318 receiver stays unauthenticated for in-cluster senders.
+  basic_auth/server:
+    htpasswd:
+      file: /etc/otelcol/external-htpasswd/{{ .Values.gateway.external.auth.htpasswdKey }}
+  {{- end }}
 receivers:
   otlp:
     protocols:
@@ -9,6 +16,18 @@ receivers:
         endpoint: 0.0.0.0:4317
       http:
         endpoint: 0.0.0.0:4318
+  {{- if .Values.gateway.external.enabled }}
+  otlp/external:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:{{ .Values.gateway.external.grpcPort }}
+        auth:
+          authenticator: basic_auth/server
+      http:
+        endpoint: 0.0.0.0:{{ .Values.gateway.external.httpPort }}
+        auth:
+          authenticator: basic_auth/server
+  {{- end }}
   {{- if .Values.gateway.scrapeTargets }}
   prometheus:
     config:
@@ -66,21 +85,21 @@ exporters:
     tls:
       insecure: true
 service:
-  extensions: [health_check]
+  extensions: [health_check{{ if .Values.gateway.external.enabled }}, basic_auth/server{{ end }}]
   telemetry:
     logs:
       level: warn
   pipelines:
     traces:
-      receivers: [otlp]
+      receivers: [otlp{{ if .Values.gateway.external.enabled }}, otlp/external{{ end }}]
       processors: [memory_limiter, transform/redact, resource/cluster, batch]
       exporters: [otlp/tempo]
     metrics:
-      receivers: [otlp{{ if .Values.gateway.scrapeTargets }}, prometheus{{ end }}]
+      receivers: [otlp{{ if .Values.gateway.external.enabled }}, otlp/external{{ end }}{{ if .Values.gateway.scrapeTargets }}, prometheus{{ end }}]
       processors: [memory_limiter, transform/metric-cardinality, resource/cluster, batch]
       exporters: [otlphttp/prometheus]
     logs:
-      receivers: [otlp]
+      receivers: [otlp{{ if .Values.gateway.external.enabled }}, otlp/external{{ end }}]
       processors: [memory_limiter, transform/redact, resource/cluster, batch]
       exporters: [otlphttp/loki]
 {{- end -}}

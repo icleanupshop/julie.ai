@@ -1,0 +1,27 @@
+# Production web-search (namespace julie). Codified from live state on
+# 2027-01-01; see docs/promotion-phase01.md.
+#
+#   helm -n julie upgrade --install julie-web-search charts/web-search \
+#     -f deploy/prod/web-search.yaml --wait
+#
+# Promotion rule: bump image.tag only (stateless leaf service; upgrade
+# first in Phase 3). Keep the prod node (pi-100-0-0-3) unless the
+# resource decision changes it — staging pins pi-100-0-0-4.
+
+image:
+  repository: 100.0.0.2:30500/julie
+  tag: searxng-20261118-01
+
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-3
+
+provider: searxng
+searxng:
+  url: http://searxng:8080
+
+# DECISION (locked 2027-01-01): telemetry on in prod with content capture.
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: production
+  captureContent: true
