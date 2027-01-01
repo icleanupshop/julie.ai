@@ -1,0 +1,55 @@
+# Production Telegram bot (namespace julie). Codified from LIVE state on
+# 2027-01-01; see docs/promotion-phase01.md.
+#
+# WARNING — DO NOT `helm upgrade` with this file yet. The live prod
+# Telegram objects are kubectl-applied from config/telegram-healthcheck.yaml,
+# not Helm-managed (no meta.helm.sh annotations; Helm release rev 4 is
+# stale). The chart's Deployment selector (name+instance) differs from
+# the live selector (component+instance), and selectors are immutable,
+# so a helm upgrade would fail. The chart also cannot express the live
+# Service port 80 -> targetPort 8082 split (service.port drives both).
+# Until the chart is fixed, promote Telegram by bumping the image in
+# config/telegram-healthcheck.yaml and `kubectl apply` — preserving
+# the prod bot token, state PVC, and telegram_history collection.
+#
+# This file records the live intent in chart-values form for review
+# and for the chart fix. Current live image is telegram-allowall-...;
+# Helm's stored value (telegram-nfs-...) is stale.
+
+image:
+  repository: 100.0.0.2:30500/julie
+  tag: telegram-allowall-20261221235036
+
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-3
+
+# Live state PVC: 1Gi, RWO, nfs-client (chart default is 256Mi; the
+# existing PVC is immutable and unaffected by upgrades).
+state:
+  accessMode: ReadWriteOnce
+  storage: 1Gi
+  storageClassName: nfs-client
+
+julie:
+  apiURL: http://julie-julie:8080
+
+telegram:
+  # DECISION (locked 2027-01-01): allow all users (private chats only).
+  allowAllUsers: true
+  allowedUserIDs:
+    - 9297549219
+
+# Prod history collection — never use the staging collection name.
+vectorStore:
+  url: http://julie-julie-qdrant.julie.svc.cluster.local:6333
+  collection: telegram_history
+
+# DECISION (locked 2027-01-01): telemetry on in prod with content capture.
+# Note: live Telegram is kubectl-applied (see WARNING above), so this
+# setting takes effect only when config/telegram-healthcheck.yaml is
+# updated and applied, or when the chart is fixed and Helm-managed.
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: production
+  captureContent: true

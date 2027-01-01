@@ -39,3 +39,6 @@ julie-sessions.db*
 
 # Local secret manifests (never commit)
 config/telegram-secret-fix.yaml
+
+# Phase 0 promotion backups (contain cluster state; never commit)
+backups/

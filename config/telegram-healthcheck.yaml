@@ -39,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: julie-telegram
-          image: "100.0.0.2:30500/julie:telegram-allowall-20261221235036"
+          image: "100.0.0.2:30500/julie:otel-20261224020805"
           command:
             - /julie-telegram
           args:
@@ -54,6 +54,34 @@ spec:
               containerPort: 8082
               protocol: TCP
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: OTEL_SERVICE_NAME
+              value: "julie-telegram"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "service.namespace=julie,deployment.environment.name=production,k8s.namespace.name=$(POD_NAMESPACE),k8s.pod.name=$(POD_NAME),k8s.node.name=$(NODE_NAME)"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://otel-gateway.observability.svc.cluster.local:4318"
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+              value: "true"
+            - name: JULIE_OTEL_CONTENT_MAX_BYTES
+              value: "16384"
+            - name: JULIE_LOG_LEVEL
+              value: "info"
+            - name: JULIE_GENAI_PROVIDER
+              value: "ollama"
             - name: TELEGRAM_BOT_TOKEN
               valueFrom:
                 secretKeyRef:

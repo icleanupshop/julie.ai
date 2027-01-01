@@ -1,0 +1,32 @@
+# Production llm-gateway (namespace julie). Codified from LIVE state on
+# 2027-01-01; see docs/promotion-phase01.md.
+#
+# Layer after charts/llm-gateway/values-ollama.yaml, e.g.:
+#   helm -n julie upgrade --install llm-gateway charts/llm-gateway \
+#     -f charts/llm-gateway/values-ollama.yaml -f deploy/prod/llm-gateway.yaml --wait
+#
+# HISTORY: Helm's stored values said ollama.baseURL
+# http://100.0.0.124:11434, but the live llm-gateway-config ConfigMap
+# used http://100.0.0.6:11434 (iseeyou, qwen3.5:9b).
+#
+# DECISION (locked 2027-01-01): move prod to muse-glimmer-1.5:30b-128k
+# served by mooncake (100.0.0.5), as in staging. The model/backend is a
+# separate decision from the Julie image; this file is the only place
+# that change is made.
+
+provider: ollama
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-4
+ollama:
+  baseURL: http://100.0.0.5:11434
+  timeout: 300
+  models:
+    - name: julie-default
+      model: muse-glimmer-1.5:30b-128k
+      maxTokens: 4096
+
+# DECISION (locked 2027-01-01): gateway telemetry on in prod.
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: production

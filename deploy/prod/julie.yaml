@@ -1,0 +1,92 @@
+# Production Julie (namespace julie). Codified from live state on 2027-01-01
+# (Phase 0/1 promotion work); see docs/promotion-phase01.md for the drift
+# findings this file reconciles and the staging -> prod diff for review.
+#
+# Layer after charts/julie/values-k3s.yaml, e.g.:
+#   helm -n julie upgrade --install julie charts/julie \
+#     -f charts/julie/values-k3s.yaml -f deploy/prod/julie.yaml --wait
+#
+# Promotion rule: change ONLY image.tag / mcp.imageTag (and, if approved,
+# the decision blocks below). Never copy deploy/staging/julie.yaml here:
+# staging reuses prod's embeddings/Qdrant cross-namespace with
+# julie_staging_* collections and points at the staging llm-gateway.
+
+image:
+  repository: 100.0.0.2:30500/julie
+  tag: search-guard-20261118-02
+
+model:
+  id: julie-default
+  # Prod gateway only. Staging uses llm-gateway.julie-staging... — do not copy.
+  url: http://llm-gateway.julie.svc.cluster.local:4000/v1/chat/completions
+
+credentials:
+  existingSecret: julie-credentials
+  apiKeyKey: gateway-api-key
+
+# Live sessions PVC (julie-julie-sessions) is local-path/RWO on
+# pi-100-0-0-4, but Helm's computed values said storageClassName "".
+# Codified to match the live PVC; existing PVCs are not recreated by
+# upgrades, so this is a no-op until/unless the PVC is ever deleted.
+sessions:
+  storageClassName: local-path
+
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-4
+
+# Prod runs its own embeddings (Ollama) and Qdrant on rp4-01, as in
+# values-k3s.yaml. Staging sets local.enabled=false and points at these
+# cross-namespace; prod must not.
+knowledge:
+  enabled: true
+  local:
+    enabled: true
+    storageClassName: nfs-client
+    accessMode: ReadWriteMany
+    embeddings:
+      nodeSelector:
+        kubernetes.io/hostname: rp4-01
+    vectorStore:
+      nodeSelector:
+        kubernetes.io/hostname: rp4-01
+
+mcp:
+  enabled: true
+  existingSecret: julie-mcp-auth
+  imageTag: searxng-20261118-01
+  webSearch:
+    enabled: true
+  # DECISION (locked 2027-01-01): Telegram MCP tool enabled, as in staging.
+  # Endpoint uses port 80: prod's kubectl-applied Service is 80 -> 8082
+  # (the chart renders 8082, which is why staging works as written).
+  telegram:
+    enabled: true
+    endpoint: http://telegram-telegram/mcp
+    existingSecret: telegram-mcp-auth
+    tokenKey: token
+  nodeSelector:
+    kubernetes.io/hostname: pi-100-0-0-4
+  workspace:
+    storageClassName: nfs-client
+    accessMode: ReadWriteMany
+  # DECISION (locked 2027-01-01): staging MCP resources/affinity —
+  # pi-100-0-0-4 nodeSelector replaces the previous arm64 preference.
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+soul:
+  existingConfigMap: julie-soul
+
+# DECISION (locked 2027-01-01): telemetry on in prod with content capture.
+# captureContent=true logs prompts/responses/tool payloads to OTel.
+telemetry:
+  enabled: true
+  endpoint: http://otel-gateway.observability.svc.cluster.local:4318
+  environment: production
+  genaiProvider: ollama
+  captureContent: true

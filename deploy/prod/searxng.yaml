@@ -1,0 +1,11 @@
+# Production SearXNG (namespace julie). Codified from live state on
+# 2027-01-01; see docs/promotion-phase01.md.
+#
+#   helm -n julie upgrade --install searxng charts/searxng \
+#     -f deploy/prod/searxng.yaml --wait
+#
+# No Julie-built image, so promotion is a no-op except node placement.
+# Keep prod on pi-100-0-0-3 (staging uses pi-100-0-0-4).
+
+nodeSelector:
+  kubernetes.io/hostname: pi-100-0-0-3
